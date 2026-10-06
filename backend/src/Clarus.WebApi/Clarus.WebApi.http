@@ -1,0 +1,6 @@
+@Clarus.WebApi_HostAddress = http://localhost:5242
+
+GET {{Clarus.WebApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

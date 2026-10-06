@@ -1,0 +1,50 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# .NET
+**/bin/
+**/obj/
+**/artifacts/
+[Dd]ebug/
+[Rr]elease/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+
+# Node / React / Vite
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# VS Code / editors
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# OS / misc
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*.ntvs*
+*.njsproj
