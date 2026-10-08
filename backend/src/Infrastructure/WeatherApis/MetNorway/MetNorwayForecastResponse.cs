@@ -1,6 +1,5 @@
-﻿namespace Clarus.Infrastructure.WeatherApis.MetNorway.Forecasts;
+namespace Clarus.Infrastructure.WeatherApis.MetNorway;
 
 public class MetNorwayForecastResponse
 {
 }
-

@@ -1,6 +1,5 @@
-﻿namespace Clarus.Infrastructure.Persistence.MongoDb.Indexes;
+namespace Clarus.Infrastructure.Persistence.MongoDb;
 
 public class MongoDbIndexInitializer
 {
 }
-

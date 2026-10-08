@@ -1,6 +1,5 @@
-﻿namespace Clarus.Infrastructure.WeatherApis.OpenMeteo.DwdIcon.Forecasts;
+namespace Clarus.Infrastructure.WeatherApis.OpenMeteo;
 
 public class DwdIconForecastClient
 {
 }
-

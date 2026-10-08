@@ -1,6 +1,5 @@
-﻿namespace Clarus.Infrastructure.WeatherApis.Smhi.Forecasts;
+namespace Clarus.Infrastructure.WeatherApis.Smhi;
 
 public class SmhiForecastMapper
 {
 }
-

@@ -1,14 +1,14 @@
 <Solution>
   <Folder Name="/backend/" />
   <Folder Name="/backend/src/">
-    <Project Path="backend/src/Clarus.Application/Clarus.Application.csproj" />
-    <Project Path="backend/src/Clarus.Domain/Clarus.Domain.csproj" />
-    <Project Path="backend/src/Clarus.Infrastructure/Clarus.Infrastructure.csproj" />
-    <Project Path="backend/src/Clarus.WebApi/Clarus.WebApi.csproj" />
-    <Project Path="backend/src/Clarus.Worker/Clarus.Worker.csproj" />
+    <Project Path="backend/src/Application/Application.csproj" />
+    <Project Path="backend/src/Domain/Domain.csproj" />
+    <Project Path="backend/src/Infrastructure/Infrastructure.csproj" />
+    <Project Path="backend/src/WebApi/WebApi.csproj" />
+    <Project Path="backend/src/Worker/Worker.csproj" />
   </Folder>
   <Folder Name="/backend/tests/">
-    <Project Path="backend/tests/Clarus.IntegrationTests/Clarus.IntegrationTests.csproj" />
-    <Project Path="backend/tests/Clarus.UnitTests/Clarus.UnitTests.csproj" />
+    <Project Path="backend/tests/IntegrationTests/IntegrationTests.csproj" />
+    <Project Path="backend/tests/UnitTests/UnitTests.csproj" />
   </Folder>
 </Solution>
