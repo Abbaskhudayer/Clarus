@@ -4,6 +4,8 @@ using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Interfaces.WeatherApis;
 using Clarus.Application.Models;
 using Clarus.Domain.DataCollection;
+using Clarus.Domain.Forecasts;
+using Clarus.Domain.Locations;
 
 namespace Clarus.UnitTests.DataCollectionTests;
 
@@ -14,27 +16,35 @@ public class CollectForecastsServiceTests
     private const string RawJson = """{"test":"forecast"}""";
 
     private static readonly DateTimeOffset RetrievedAtUtc =
-        new(2026, 10, 11, 10, 0, 0, TimeSpan.Zero);
+        new(2026, 10, 12, 10, 0, 0, TimeSpan.Zero);
 
     private static readonly Uri RequestUri =
         new("https://example.com/forecast");
 
     [Fact]
-    public async Task CollectAsync_SavesCompleteRawResponse()
+    public async Task CollectAsync_SavesRawResponseAndLinkedSnapshot()
     {
         var apiClient = new FakeForecastApiClient();
-        var repository = new FakeRawRepository();
+        var rawRepository = new FakeRawRepository();
+        var mapper = new FakeForecastSnapshotMapper();
+        var forecastRepository = new FakeForecastRepository();
 
-        var service = new CollectForecastsService(
+        var service = CreateService(
             apiClient,
-            repository);
+            rawRepository,
+            mapper,
+            forecastRepository);
 
         var result = await service.CollectAsync(
             Latitude,
             Longitude);
 
-        Assert.NotNull(repository.SavedResponse);
-        Assert.Same(result, repository.SavedResponse);
+        var savedRaw = Assert.Single(rawRepository.SavedResponses);
+        var snapshot = Assert.Single(forecastRepository.SavedSnapshots);
+
+        Assert.Same(result, savedRaw);
+        Assert.Same(result, mapper.MappedRawResponse);
+
         Assert.NotEqual(Guid.Empty, result.Id);
         Assert.Equal("smhi-snow", result.SourceKey);
         Assert.Equal(Latitude, result.RequestedLatitude);
@@ -42,18 +52,27 @@ public class CollectForecastsServiceTests
         Assert.Equal(RequestUri, result.RequestUri);
         Assert.Equal(RetrievedAtUtc, result.RetrievedAtUtc);
         Assert.Equal(RawJson, result.RawJson);
-        Assert.Equal(1, repository.SaveCount);
+
+        Assert.NotEqual(Guid.Empty, snapshot.Id);
+        Assert.Equal(result.Id, snapshot.RawWeatherApiResponseId);
+        Assert.Equal(result.SourceKey, snapshot.SourceKey);
+        Assert.Equal(result.RetrievedAtUtc, snapshot.RetrievedAtUtc);
+        Assert.Single(snapshot.Values);
     }
 
     [Fact]
     public async Task CollectAsync_ForwardsCancellationToken()
     {
         var apiClient = new FakeForecastApiClient();
-        var repository = new FakeRawRepository();
+        var rawRepository = new FakeRawRepository();
+        var mapper = new FakeForecastSnapshotMapper();
+        var forecastRepository = new FakeForecastRepository();
 
-        var service = new CollectForecastsService(
+        var service = CreateService(
             apiClient,
-            repository);
+            rawRepository,
+            mapper,
+            forecastRepository);
 
         using var cancellation = new CancellationTokenSource();
 
@@ -62,8 +81,17 @@ public class CollectForecastsServiceTests
             Longitude,
             cancellation.Token);
 
-        Assert.Equal(cancellation.Token, apiClient.ReceivedToken);
-        Assert.Equal(cancellation.Token, repository.ReceivedToken);
+        Assert.Equal(
+            cancellation.Token,
+            apiClient.ReceivedToken);
+
+        Assert.Equal(
+            cancellation.Token,
+            rawRepository.ReceivedToken);
+
+        Assert.Equal(
+            cancellation.Token,
+            forecastRepository.ReceivedToken);
     }
 
     [Fact]
@@ -71,52 +99,124 @@ public class CollectForecastsServiceTests
     {
         var apiClient = new FakeForecastApiClient
         {
-            ExceptionToThrow = new HttpRequestException(
-                "API unavailable")
+            ExceptionToThrow =
+                new HttpRequestException("API unavailable")
         };
 
-        var repository = new FakeRawRepository();
+        var rawRepository = new FakeRawRepository();
+        var mapper = new FakeForecastSnapshotMapper();
+        var forecastRepository = new FakeForecastRepository();
 
-        var service = new CollectForecastsService(
+        var service = CreateService(
             apiClient,
-            repository);
+            rawRepository,
+            mapper,
+            forecastRepository);
 
         await Assert.ThrowsAsync<HttpRequestException>(
             () => service.CollectAsync(Latitude, Longitude));
 
-        Assert.Equal(0, repository.SaveCount);
+        Assert.Empty(rawRepository.SavedResponses);
+        Assert.Empty(forecastRepository.SavedSnapshots);
+        Assert.Equal(0, mapper.CallCount);
     }
 
     [Fact]
-    public async Task CollectAsync_WhenSaveFails_PropagatesException()
+    public async Task CollectAsync_WhenRawSaveFails_DoesNotMapOrSaveSnapshot()
     {
         var apiClient = new FakeForecastApiClient();
 
-        var repository = new FakeRawRepository
+        var rawRepository = new FakeRawRepository
         {
-            ExceptionToThrow = new InvalidOperationException(
-                "Database unavailable")
+            ExceptionToThrow =
+                new InvalidOperationException("Raw storage unavailable")
         };
 
-        var service = new CollectForecastsService(
+        var mapper = new FakeForecastSnapshotMapper();
+        var forecastRepository = new FakeForecastRepository();
+
+        var service = CreateService(
             apiClient,
-            repository);
+            rawRepository,
+            mapper,
+            forecastRepository);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.CollectAsync(Latitude, Longitude));
 
-        Assert.Equal(1, repository.SaveCount);
+        Assert.Empty(rawRepository.SavedResponses);
+        Assert.Equal(0, mapper.CallCount);
+        Assert.Empty(forecastRepository.SavedSnapshots);
+    }
+
+    [Fact]
+    public async Task CollectAsync_WhenMappingFails_PreservesRawResponse()
+    {
+        var apiClient = new FakeForecastApiClient();
+        var rawRepository = new FakeRawRepository();
+
+        var mapper = new FakeForecastSnapshotMapper
+        {
+            ExceptionToThrow =
+                new InvalidDataException("Invalid forecast data")
+        };
+
+        var forecastRepository = new FakeForecastRepository();
+
+        var service = CreateService(
+            apiClient,
+            rawRepository,
+            mapper,
+            forecastRepository);
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => service.CollectAsync(Latitude, Longitude));
+
+        Assert.Single(rawRepository.SavedResponses);
+        Assert.Equal(1, mapper.CallCount);
+        Assert.Empty(forecastRepository.SavedSnapshots);
+    }
+
+    [Fact]
+    public async Task CollectAsync_WhenSnapshotSaveFails_PreservesRawResponse()
+    {
+        var apiClient = new FakeForecastApiClient();
+        var rawRepository = new FakeRawRepository();
+        var mapper = new FakeForecastSnapshotMapper();
+
+        var forecastRepository = new FakeForecastRepository
+        {
+            ExceptionToThrow =
+                new InvalidOperationException("Snapshot storage unavailable")
+        };
+
+        var service = CreateService(
+            apiClient,
+            rawRepository,
+            mapper,
+            forecastRepository);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.CollectAsync(Latitude, Longitude));
+
+        Assert.Single(rawRepository.SavedResponses);
+        Assert.Equal(1, mapper.CallCount);
+        Assert.Empty(forecastRepository.SavedSnapshots);
     }
 
     [Fact]
     public async Task CollectAsync_WhenCalledTwice_CreatesDistinctRecords()
     {
         var apiClient = new FakeForecastApiClient();
-        var repository = new FakeRawRepository();
+        var rawRepository = new FakeRawRepository();
+        var mapper = new FakeForecastSnapshotMapper();
+        var forecastRepository = new FakeForecastRepository();
 
-        var service = new CollectForecastsService(
+        var service = CreateService(
             apiClient,
-            repository);
+            rawRepository,
+            mapper,
+            forecastRepository);
 
         var first = await service.CollectAsync(
             Latitude,
@@ -127,11 +227,53 @@ public class CollectForecastsServiceTests
             Longitude);
 
         Assert.NotEqual(first.Id, second.Id);
-        Assert.Equal(2, repository.SaveCount);
+        Assert.Equal(2, rawRepository.SavedResponses.Count);
+        Assert.Equal(2, forecastRepository.SavedSnapshots.Count);
+
+        var firstSnapshot = forecastRepository.SavedSnapshots[0];
+        var secondSnapshot = forecastRepository.SavedSnapshots[1];
+
+        Assert.NotEqual(firstSnapshot.Id, secondSnapshot.Id);
+        Assert.Equal(first.Id, firstSnapshot.RawWeatherApiResponseId);
+        Assert.Equal(second.Id, secondSnapshot.RawWeatherApiResponseId);
     }
 
-    // Simulerar prognosklienten utan externa HTTP-anrop
-    private sealed class FakeForecastApiClient : IForecastApiClient
+    [Fact]
+    public void Constructor_DifferentSourceKeys_ThrowsArgumentException()
+    {
+        var apiClient = new FakeForecastApiClient();
+        var rawRepository = new FakeRawRepository();
+
+        var mapper = new FakeForecastSnapshotMapper
+        {
+            SourceKey = "met-norway"
+        };
+
+        var forecastRepository = new FakeForecastRepository();
+
+        Assert.Throws<ArgumentException>(
+            () => CreateService(
+                apiClient,
+                rawRepository,
+                mapper,
+                forecastRepository));
+    }
+
+    private static CollectForecastsService CreateService(
+        IForecastApiClient apiClient,
+        IRawWeatherApiResponseRepository rawRepository,
+        IForecastSnapshotMapper mapper,
+        IForecastRepository forecastRepository)
+    {
+        return new CollectForecastsService(
+            apiClient,
+            rawRepository,
+            mapper,
+            forecastRepository);
+    }
+
+    // Simulerar ett API-anrop utan nätverksanslutning
+    private class FakeForecastApiClient : IForecastApiClient
     {
         public string SourceKey => "smhi-snow";
 
@@ -163,23 +305,19 @@ public class CollectForecastsServiceTests
         }
     }
 
-    // Simulerar databasen och registrerar sparade råsvar
-    private sealed class FakeRawRepository
-        : IRawWeatherApiResponseRepository
+    // Simulerar lagring av råsvar
+    private class FakeRawRepository : IRawWeatherApiResponseRepository
     {
-        public RawWeatherApiResponse? SavedResponse { get; private set; }
-
-        public int SaveCount { get; private set; }
-
-        public CancellationToken ReceivedToken { get; private set; }
+        public List<RawWeatherApiResponse> SavedResponses { get; } = [];
 
         public Exception? ExceptionToThrow { get; init; }
+
+        public CancellationToken ReceivedToken { get; private set; }
 
         public Task SaveAsync(
             RawWeatherApiResponse response,
             CancellationToken cancellationToken = default)
         {
-            SaveCount++;
             ReceivedToken = cancellationToken;
 
             if (ExceptionToThrow is not null)
@@ -187,8 +325,7 @@ public class CollectForecastsServiceTests
                 return Task.FromException(ExceptionToThrow);
             }
 
-            SavedResponse = response;
-
+            SavedResponses.Add(response);
             return Task.CompletedTask;
         }
 
@@ -217,7 +354,111 @@ public class CollectForecastsServiceTests
             CancellationToken cancellationToken = default)
         {
             IReadOnlyList<RawWeatherApiResponse> results = [];
+            return Task.FromResult(results);
+        }
+    }
 
+    // Simulerar omvandlingen till ett prognossnapshot
+    private class FakeForecastSnapshotMapper : IForecastSnapshotMapper
+    {
+        public string SourceKey { get; init; } = "smhi-snow";
+
+        public Exception? ExceptionToThrow { get; init; }
+
+        public int CallCount { get; private set; }
+
+        public RawWeatherApiResponse? MappedRawResponse { get; private set; }
+
+        public ForecastSnapshot Map(RawWeatherApiResponse rawResponse)
+        {
+            CallCount++;
+            MappedRawResponse = rawResponse;
+
+            if (ExceptionToThrow is not null)
+            {
+                throw ExceptionToThrow;
+            }
+
+            return new ForecastSnapshot(
+                rawResponse.Id,
+                rawResponse.SourceKey,
+                new GeographicCoordinate(
+                    rawResponse.RequestedLatitude,
+                    rawResponse.RequestedLongitude),
+                new GeographicCoordinate(
+                    rawResponse.RequestedLatitude,
+                    rawResponse.RequestedLongitude),
+                rawResponse.RetrievedAtUtc,
+                null,
+                null,
+                [
+                    new ForecastTimePoint(
+                        new DateTimeOffset(
+                            2026, 10, 13, 12, 0, 0, TimeSpan.Zero),
+                        null,
+                        10.5,
+                        4.2,
+                        null)
+                ]);
+        }
+    }
+
+    // Simulerar lagring av strukturerade prognoser
+    private class FakeForecastRepository : IForecastRepository
+    {
+        public List<ForecastSnapshot> SavedSnapshots { get; } = [];
+
+        public Exception? ExceptionToThrow { get; init; }
+
+        public CancellationToken ReceivedToken { get; private set; }
+
+        public Task SaveAsync(
+            ForecastSnapshot snapshot,
+            CancellationToken cancellationToken = default)
+        {
+            ReceivedToken = cancellationToken;
+
+            if (ExceptionToThrow is not null)
+            {
+                return Task.FromException(ExceptionToThrow);
+            }
+
+            SavedSnapshots.Add(snapshot);
+            return Task.CompletedTask;
+        }
+
+        public Task<ForecastSnapshot?> GetByIdAsync(
+            Guid id,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<ForecastSnapshot?>(null);
+        }
+
+        public Task<ForecastSnapshot?> GetByRawResponseIdAsync(
+            Guid rawWeatherApiResponseId,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<ForecastSnapshot?>(null);
+        }
+
+        public Task<ForecastSnapshot?> GetLatestAsync(
+            string sourceKey,
+            double requestedLatitude,
+            double requestedLongitude,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<ForecastSnapshot?>(null);
+        }
+
+        public Task<IReadOnlyList<ForecastSnapshot>> GetHistoryAsync(
+            string sourceKey,
+            double requestedLatitude,
+            double requestedLongitude,
+            DateTimeOffset fromUtc,
+            DateTimeOffset toUtc,
+            CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<ForecastSnapshot> results = [];
             return Task.FromResult(results);
         }
     }

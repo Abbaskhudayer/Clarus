@@ -5,24 +5,45 @@ using Clarus.Domain.DataCollection;
 
 namespace Clarus.Application.DataCollection;
 
-// Hämtar och sparar råa prognossvar utan att ändra originaldatan
+// Hämtar prognoser och sparar både rådata och strukturerade snapshots
 public class CollectForecastsService
 {
     private readonly IForecastApiClient _forecastApiClient;
     private readonly IRawWeatherApiResponseRepository _rawRepository;
+    private readonly IForecastSnapshotMapper _forecastMapper;
+    private readonly IForecastRepository _forecastRepository;
 
     public CollectForecastsService(
         IForecastApiClient forecastApiClient,
-        IRawWeatherApiResponseRepository rawRepository)
+        IRawWeatherApiResponseRepository rawRepository,
+        IForecastSnapshotMapper forecastMapper,
+        IForecastRepository forecastRepository)
     {
         _forecastApiClient = forecastApiClient
             ?? throw new ArgumentNullException(nameof(forecastApiClient));
 
         _rawRepository = rawRepository
             ?? throw new ArgumentNullException(nameof(rawRepository));
+
+        _forecastMapper = forecastMapper
+            ?? throw new ArgumentNullException(nameof(forecastMapper));
+
+        _forecastRepository = forecastRepository
+            ?? throw new ArgumentNullException(nameof(forecastRepository));
+
+        // Säkerställer att klienten och mappern använder samma prognoskälla
+        if (!string.Equals(
+            _forecastApiClient.SourceKey,
+            _forecastMapper.SourceKey,
+            StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "Forecast client and mapper must use the same source key.",
+                nameof(forecastMapper));
+        }
     }
 
-    // Hämtar en prognos och sparar API-svaret som en ny historikpost
+    // Hämtar och sparar en komplett prognos för angivna koordinater
     public async Task<RawWeatherApiResponse> CollectAsync(
         double latitude,
         double longitude,
@@ -33,7 +54,6 @@ public class CollectForecastsService
             longitude,
             cancellationToken);
 
-        // Bevarar källans JSON och ursprungliga hämtningstidpunkt
         var rawResponse = new RawWeatherApiResponse(
             result.SourceKey,
             result.RequestedLatitude,
@@ -42,8 +62,16 @@ public class CollectForecastsService
             result.RetrievedAtUtc,
             result.RawJson);
 
+        // Sparar originalsvaret innan det bearbetas
         await _rawRepository.SaveAsync(
             rawResponse,
+            cancellationToken);
+
+        // Omvandlar samma råsvar till ett strukturerat snapshot
+        var snapshot = _forecastMapper.Map(rawResponse);
+
+        await _forecastRepository.SaveAsync(
+            snapshot,
             cancellationToken);
 
         return rawResponse;
