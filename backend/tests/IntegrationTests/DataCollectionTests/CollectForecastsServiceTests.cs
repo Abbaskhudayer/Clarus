@@ -1,4 +1,5 @@
 
+using System.Text.Json;
 using Clarus.Application.DataCollection;
 using Clarus.Infrastructure.Persistence.MongoDb;
 using Clarus.Infrastructure.Persistence.MongoDb.Documents;
@@ -9,14 +10,14 @@ using MongoDB.Driver;
 
 namespace Clarus.IntegrationTests.DataCollectionTests;
 
-// Verifierar hela insamlingskedjan mot SMHI och MongoDB Atlas
+// Verifierar hela prognosinsamlingen mot SMHI och MongoDB Atlas
 public class CollectForecastsServiceTests
 {
     private const double MalmoLatitude = 55.6050;
     private const double MalmoLongitude = 13.0038;
 
     [Fact]
-    public async Task CollectAsync_ForMalmo_SavesAndReadsRealSmhiForecast()
+    public async Task CollectAsync_ForMalmo_SavesRawResponseAndCompleteSnapshot()
     {
         var configuration = new ConfigurationBuilder()
             .AddUserSecrets<CollectForecastsServiceTests>()
@@ -34,10 +35,14 @@ public class CollectForecastsServiceTests
         };
 
         var database = new ClarusMongoDatabase(options);
-        var repository = new MongoRawWeatherApiResponseRepository(database);
 
-        var indexInitializer = new MongoDbIndexInitializer(database);
-        await indexInitializer.InitializeAsync();
+        var rawRepository =
+            new MongoRawWeatherApiResponseRepository(database);
+
+        var forecastRepository =
+            new MongoForecastRepository(database);
+
+        await new MongoDbIndexInitializer(database).InitializeAsync();
 
         using var httpClient = new HttpClient
         {
@@ -45,61 +50,158 @@ public class CollectForecastsServiceTests
         };
 
         var smhiClient = new SmhiForecastClient(httpClient);
+        var mapper = new SmhiForecastMapper();
 
         var service = new CollectForecastsService(
             smhiClient,
-            repository);
+            rawRepository,
+            mapper,
+            forecastRepository);
 
-        var collection =
+        var rawCollection =
             database.GetCollection<RawWeatherApiResponseDocument>(
                 RawWeatherApiResponseDocument.CollectionName);
 
-        Guid? savedId = null;
+        var snapshotCollection =
+            database.GetCollection<ForecastSnapshotDocument>(
+                ForecastSnapshotDocument.CollectionName);
+
+        Guid? savedRawId = null;
 
         try
         {
-            // Hämtar en verklig prognos och sparar hela råsvaret
+            // Hämtar en riktig prognos och sparar båda dokumenttyperna
             var result = await service.CollectAsync(
                 MalmoLatitude,
                 MalmoLongitude);
 
-            savedId = result.Id;
+            savedRawId = result.Id;
 
             Assert.NotEqual(Guid.Empty, result.Id);
             Assert.Equal("smhi-snow", result.SourceKey);
             Assert.Equal(MalmoLatitude, result.RequestedLatitude);
             Assert.Equal(MalmoLongitude, result.RequestedLongitude);
             Assert.False(string.IsNullOrWhiteSpace(result.RawJson));
-            Assert.True(result.RetrievedAtUtc <= DateTimeOffset.UtcNow);
 
-            // Kontrollerar att dokumentet verkligen finns i Atlas
-            var savedResponse = await repository.GetByIdAsync(result.Id);
+            // Verifierar det oförändrade råsvaret
+            var savedRaw = await rawRepository.GetByIdAsync(
+                result.Id);
 
-            Assert.NotNull(savedResponse);
-            Assert.Equal(result.Id, savedResponse.Id);
-            Assert.Equal(result.SourceKey, savedResponse.SourceKey);
-            Assert.Equal(
-                result.RequestedLatitude,
-                savedResponse.RequestedLatitude);
-            Assert.Equal(
-                result.RequestedLongitude,
-                savedResponse.RequestedLongitude);
-            Assert.Equal(result.RequestUri, savedResponse.RequestUri);
+            Assert.NotNull(savedRaw);
+            Assert.Equal(result.Id, savedRaw.Id);
+            Assert.Equal(result.SourceKey, savedRaw.SourceKey);
+            Assert.Equal(result.RawJson, savedRaw.RawJson);
+            Assert.Equal(result.RequestUri, savedRaw.RequestUri);
 
-            // MongoDB lagrar tidsstämplar med millisekunders precision
+            // MongoDB lagrar datum med millisekunders precision
             Assert.True(
-                (result.RetrievedAtUtc - savedResponse.RetrievedAtUtc)
+                (result.RetrievedAtUtc - savedRaw.RetrievedAtUtc)
                     .Duration() < TimeSpan.FromMilliseconds(1));
 
-            Assert.Equal(result.RawJson, savedResponse.RawJson);
+            // Hämtar snapshotet via kopplingen till råsvaret
+            var snapshot =
+                await forecastRepository.GetByRawResponseIdAsync(
+                    result.Id);
+
+            Assert.NotNull(snapshot);
+            Assert.NotEqual(Guid.Empty, snapshot.Id);
+            Assert.Equal(result.Id, snapshot.RawWeatherApiResponseId);
+            Assert.Equal(result.SourceKey, snapshot.SourceKey);
+
+            Assert.Equal(
+                MalmoLatitude,
+                snapshot.RequestedCoordinate.Latitude);
+
+            Assert.Equal(
+                MalmoLongitude,
+                snapshot.RequestedCoordinate.Longitude);
+
+            Assert.True(
+                (savedRaw.RetrievedAtUtc - snapshot.RetrievedAtUtc)
+                    .Duration() < TimeSpan.FromMilliseconds(1));
+
+            // Kontrollerar att snapshotet även går att hämta via sitt id
+            var savedById = await forecastRepository.GetByIdAsync(
+                snapshot.Id);
+
+            Assert.NotNull(savedById);
+            Assert.Equal(snapshot.Id, savedById.Id);
+            Assert.Equal(
+                result.Id,
+                savedById.RawWeatherApiResponseId);
+
+            // Jämför snapshotet med det verkliga JSON-svaret
+            var forecast = JsonSerializer.Deserialize<SmhiForecastResponse>(
+                savedRaw.RawJson);
+
+            Assert.NotNull(forecast);
+            Assert.NotEmpty(forecast.TimeSeries);
+
+            Assert.Equal(
+                forecast.CreatedTime,
+                snapshot.ForecastCreatedAtUtc);
+
+            Assert.Equal(
+                forecast.ReferenceTime,
+                snapshot.ForecastReferenceTimeUtc);
+
+            Assert.Equal(
+                forecast.Geometry.Coordinates[1],
+                snapshot.ForecastCoordinate.Latitude);
+
+            Assert.Equal(
+                forecast.Geometry.Coordinates[0],
+                snapshot.ForecastCoordinate.Longitude);
+
+            Assert.Equal(
+                forecast.TimeSeries.Length,
+                snapshot.Values.Count);
+
+            // Varje prognostidpunkt ska ha samma tider och vädervärden
+            for (var i = 0; i < forecast.TimeSeries.Length; i++)
+            {
+                var expected = forecast.TimeSeries[i];
+                var actual = snapshot.Values[i];
+
+                Assert.Equal(expected.Time, actual.ValidAtUtc);
+
+                Assert.Equal(
+                    expected.IntervalParametersStartTime,
+                    actual.PrecipitationIntervalStartUtc);
+
+                Assert.Equal(
+                    expected.Data.AirTemperature,
+                    actual.TemperatureCelsius);
+
+                Assert.Equal(
+                    expected.Data.WindSpeed,
+                    actual.WindSpeedMetersPerSecond);
+
+                Assert.Equal(
+                    expected.Data.PrecipitationAmountMeanDeterministic,
+                    actual.PrecipitationMillimeters);
+            }
+
+            // Snapshotet ska omfatta minst sju prognosdygn
+            var forecastSpan =
+                snapshot.Values[^1].ValidAtUtc -
+                snapshot.Values[0].ValidAtUtc;
+
+            Assert.True(
+                forecastSpan >= TimeSpan.FromDays(7),
+                $"Expected at least 7 forecast days, but received {forecastSpan.TotalDays:F1}.");
         }
         finally
         {
-            // Tar bort testposten så att den inte blandas med produktionshistoriken
-            if (savedId.HasValue)
+            // Tar bort testdokumenten efter en genomförd insamling
+            if (savedRawId is Guid rawId)
             {
-                await collection.DeleteOneAsync(
-                    document => document.Id == savedId.Value);
+                await snapshotCollection.DeleteManyAsync(
+                    document =>
+                        document.RawWeatherApiResponseId == rawId);
+
+                await rawCollection.DeleteOneAsync(
+                    document => document.Id == rawId);
             }
         }
     }
