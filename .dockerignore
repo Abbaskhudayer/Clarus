@@ -1,0 +1,31 @@
+# Git
+.git
+.gitignore
+
+# .NET
+**/bin
+**/obj
+**/artifacts
+**/TestResults
+**/coverage
+
+# Frontend
+**/node_modules
+**/dist
+**/.vite
+
+# Environment and secrets
+**/.env
+**/.env.*
+**/secrets.json
+**/appsettings.Development.json
+
+# Development tools
+.vscode
+.vs
+.idea
+
+# Miscellaneous
+**/*.user
+**/*.suo
+**/*.log
