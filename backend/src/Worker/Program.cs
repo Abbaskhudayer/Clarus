@@ -10,6 +10,12 @@ using Clarus.Worker.Scheduling;
 
 var builder = Host.CreateApplicationBuilder(args);
 
+// Avgör hur Workern ska köras
+var runOnce = builder.Configuration.GetValue<bool>("run-once");
+
+var runAsContainerJob = builder.Configuration.GetValue<bool>(
+    "WeatherDataCollection:RunAsContainerJob");
+
 // Läser MongoDB-inställningarna från konfigurationen, exempelvis User Secrets lokalt
 var mongoDbSection = builder.Configuration.GetSection(MongoDbOptions.SectionName);
 
@@ -100,10 +106,45 @@ builder.Services.AddSingleton(
 // Registrerar insamlingsjobbet och dess schemaläggning
 builder.Services.AddSingleton<CollectForecastsJob>();
 
-builder.Services.AddHostedService<
-    WeatherDataCollectionBackgroundService>();
+// Lokal schemaläggning används när inget annat körläge har valts
+if (!runOnce && !runAsContainerJob)
+{
+    builder.Services.AddHostedService<
+        WeatherDataCollectionBackgroundService>();
+}
 
-var host = builder.Build();
+using var host = builder.Build();
+
+var logger = host.Services
+    .GetRequiredService<ILoggerFactory>()
+    .CreateLogger("Clarus.Worker");
+
+// Kontrollerar att Azures schemalagda start motsvarar rätt svensk tid
+if (runAsContainerJob && !runOnce)
+{
+    var timeProvider = host.Services
+        .GetRequiredService<TimeProvider>();
+
+    var timeZone = host.Services
+        .GetRequiredService<TimeZoneInfo>();
+
+    var forecastTime = WeatherDataCollectionBackgroundService
+        .GetForecastTime(builder.Configuration);
+
+    var nowUtc = timeProvider.GetUtcNow();
+
+    if (!WeatherDataCollectionBackgroundService
+        .IsWithinCollectionWindow(nowUtc, forecastTime, timeZone))
+    {
+        var localNow = TimeZoneInfo.ConvertTime(nowUtc, timeZone);
+
+        logger.LogInformation(
+            "Skipping scheduled collection at {LocalTime} Swedish time.",
+            localNow);
+
+        return;
+    }
+}
 
 // Skapar de index som Clarus behöver innan Workern börjar arbeta
 var indexInitializer =
@@ -111,4 +152,25 @@ var indexInitializer =
 
 await indexInitializer.InitializeAsync();
 
-await host.RunAsync();
+if (runOnce || runAsContainerJob)
+{
+    // Kör insamlingen direkt och avslutar processen
+    var result = await host.Services
+        .GetRequiredService<CollectForecastsJob>()
+        .RunAsync();
+
+    if (result.Failed > 0)
+    {
+        throw new InvalidOperationException(
+            $"Forecast collection failed for {result.Failed} location(s).");
+    }
+
+    logger.LogInformation(
+        "Worker completed successfully. Collected: {Succeeded}, Skipped: {Skipped}.",
+        result.Succeeded,
+        result.Skipped);
+}
+else
+{
+    await host.RunAsync();
+}

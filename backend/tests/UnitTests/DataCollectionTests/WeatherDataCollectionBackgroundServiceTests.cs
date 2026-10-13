@@ -100,4 +100,39 @@ public class WeatherDataCollectionBackgroundServiceTests
                 2027, 3, 28, 4, 30, 0, TimeSpan.Zero),
             result);
     }
+
+    [Theory]
+    [InlineData(2026, 10, 24, 4, 29, false)]
+    [InlineData(2026, 10, 24, 4, 30, true)]
+    [InlineData(2026, 10, 24, 5, 30, false)]
+    [InlineData(2026, 10, 25, 4, 30, false)]
+    [InlineData(2026, 10, 25, 5, 30, true)]
+    [InlineData(2027, 3, 27, 5, 30, true)]
+    [InlineData(2027, 3, 28, 4, 30, true)]
+    [InlineData(2027, 3, 28, 5, 30, false)]
+    public void IsWithinCollectionWindow_DaylightSavingTime_SelectsCorrectRun(
+        int year,
+        int month,
+        int day,
+        int hour,
+        int minute,
+        bool expected)
+    {
+        var nowUtc = new DateTimeOffset(
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            0,
+            TimeSpan.Zero);
+
+        var result = WeatherDataCollectionBackgroundService
+            .IsWithinCollectionWindow(
+                nowUtc,
+                CollectionTime,
+                SwedishTimeZone);
+
+        Assert.Equal(expected, result);
+    }
 }

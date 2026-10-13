@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿
+using System.Globalization;
 using Clarus.Worker.Jobs;
 
 namespace Clarus.Worker.Scheduling;
@@ -24,6 +25,13 @@ public class WeatherDataCollectionBackgroundService : BackgroundService
         _timeZone = timeZone;
         _logger = logger;
 
+        _forecastTime = GetForecastTime(configuration);
+    }
+
+    // Läser och validerar tiden för prognosinsamling
+    public static TimeOnly GetForecastTime(
+        IConfiguration configuration)
+    {
         var configuredTime =
             configuration["WeatherDataCollection:ForecastTime"];
 
@@ -38,7 +46,28 @@ public class WeatherDataCollectionBackgroundService : BackgroundService
                 "WeatherDataCollection:ForecastTime must use HH:mm.");
         }
 
-        _forecastTime = forecastTime;
+        return forecastTime;
+    }
+
+    // Kontrollerar om Azure har startat jobbet vid rätt svensk tid
+    public static bool IsWithinCollectionWindow(
+        DateTimeOffset nowUtc,
+        TimeOnly collectionTime,
+        TimeZoneInfo timeZone)
+    {
+        ArgumentNullException.ThrowIfNull(timeZone);
+
+        var localNow = TimeZoneInfo.ConvertTime(
+            nowUtc,
+            timeZone);
+
+        var windowStart = localNow.Date
+            .Add(collectionTime.ToTimeSpan());
+
+        var windowEnd = windowStart.AddHours(1);
+
+        return localNow.DateTime >= windowStart &&
+               localNow.DateTime < windowEnd;
     }
 
     // Väntar till nästa schemalagda tid och startar insamlingen
