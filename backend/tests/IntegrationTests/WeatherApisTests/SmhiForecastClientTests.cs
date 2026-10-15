@@ -8,9 +8,16 @@ public class SmhiForecastClientTests
     private const double MalmoLatitude = 55.6050;
     private const double MalmoLongitude = 13.0038;
 
-    // Kontrollerar att Malmö-anropet returnerar en komplett och användbar SNOW-prognos
-    [Fact]
-    public async Task GetForecastAsync_ForMalmo_ReturnsExpectedForecast()
+    private const double HelsingborgLatitude = 56.0465;
+    private const double HelsingborgLongitude = 12.6945;
+
+    // Kontrollerar att båda orterna returnerar en komplett och användbar SNOW-prognos
+    [Theory]
+    [InlineData(MalmoLatitude, MalmoLongitude)]
+    [InlineData(HelsingborgLatitude, HelsingborgLongitude)]
+    public async Task GetForecastAsync_ForLocation_ReturnsExpectedForecast(
+        double latitude,
+        double longitude)
     {
         using var httpClient = new HttpClient
         {
@@ -20,12 +27,12 @@ public class SmhiForecastClientTests
         var client = new SmhiForecastClient(httpClient);
 
         var result = await client.GetForecastAsync(
-            MalmoLatitude,
-            MalmoLongitude);
+            latitude,
+            longitude);
 
         Assert.Equal("smhi-snow", result.SourceKey);
-        Assert.Equal(MalmoLatitude, result.RequestedLatitude);
-        Assert.Equal(MalmoLongitude, result.RequestedLongitude);
+        Assert.Equal(latitude, result.RequestedLatitude);
+        Assert.Equal(longitude, result.RequestedLongitude);
         Assert.False(string.IsNullOrWhiteSpace(result.RawJson));
 
         var forecast = JsonSerializer.Deserialize<SmhiForecastResponse>(

@@ -1,4 +1,3 @@
-
 using Clarus.Application.DataCollection;
 using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Interfaces.WeatherApis;
@@ -33,6 +32,56 @@ public class CollectForecastsJobTests
         Assert.Single(fixture.ForecastRepository.SavedSnapshots);
     }
 
+    // Verifierar att båda orterna samlas in och sparas separat
+    [Fact]
+    public async Task RunAsync_TwoLocations_SavesRawAndSnapshots()
+    {
+        using var fixture = new JobFixture(
+            CreateMalmo(),
+            CreateHelsingborg());
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(2, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(0, result.Skipped);
+
+        Assert.Equal(2, fixture.RawRepository.SavedResponses.Count);
+        Assert.Equal(2, fixture.ForecastRepository.SavedSnapshots.Count);
+
+        Assert.Contains(
+            fixture.RawRepository.SavedResponses,
+            response =>
+                response.RequestedLatitude == 55.6050 &&
+                response.RequestedLongitude == 13.0038);
+
+        Assert.Contains(
+            fixture.RawRepository.SavedResponses,
+            response =>
+                response.RequestedLatitude == 56.0465 &&
+                response.RequestedLongitude == 12.6945);
+
+        Assert.Contains(
+            fixture.ForecastRepository.SavedSnapshots,
+            snapshot =>
+                snapshot.RequestedCoordinate.Latitude == 55.6050 &&
+                snapshot.RequestedCoordinate.Longitude == 13.0038);
+
+        Assert.Contains(
+            fixture.ForecastRepository.SavedSnapshots,
+            snapshot =>
+                snapshot.RequestedCoordinate.Latitude == 56.0465 &&
+                snapshot.RequestedCoordinate.Longitude == 12.6945);
+
+        Assert.All(
+            fixture.RawRepository.SavedResponses,
+            response => Assert.Equal("smhi-snow", response.SourceKey));
+
+        Assert.All(
+            fixture.ForecastRepository.SavedSnapshots,
+            snapshot => Assert.Equal("smhi-snow", snapshot.SourceKey));
+    }
+
     [Fact]
     public async Task RunAsync_AlreadyCollectedToday_SkipsLocation()
     {
@@ -50,17 +99,77 @@ public class CollectForecastsJobTests
         Assert.Single(fixture.ForecastRepository.SavedSnapshots);
     }
 
+    // En redan insamlad ort ska inte hindra insamling för en annan ort
+    [Fact]
+    public async Task RunAsync_MalmoAlreadyCollected_CollectsHelsingborg()
+    {
+        using var fixture = new JobFixture(
+            CreateMalmo(),
+            CreateHelsingborg());
+
+        var existingRawResponse = new RawWeatherApiResponse(
+            "smhi-snow",
+            55.6050,
+            13.0038,
+            new Uri("https://example.com/forecast"),
+            TestTime.ToUniversalTime(),
+            """{"test":"forecast"}""");
+
+        var existingSnapshot = new FakeMapper()
+            .Map(existingRawResponse);
+
+        fixture.ForecastRepository.SavedSnapshots.Add(
+            existingSnapshot);
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(1, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, result.Skipped);
+
+        var savedRaw = Assert.Single(
+            fixture.RawRepository.SavedResponses);
+
+        Assert.Equal(56.0465, savedRaw.RequestedLatitude);
+        Assert.Equal(12.6945, savedRaw.RequestedLongitude);
+
+        Assert.Equal(
+            2,
+            fixture.ForecastRepository.SavedSnapshots.Count);
+
+        Assert.Single(fixture.ApiClient.RequestedLatitudes);
+        Assert.Equal(
+            56.0465,
+            fixture.ApiClient.RequestedLatitudes[0]);
+    }
+
+    // En andra körning samma dag ska hoppa över båda orterna
+    [Fact]
+    public async Task RunAsync_TwoLocations_AlreadyCollectedToday_SkipsBoth()
+    {
+        using var fixture = new JobFixture(
+            CreateMalmo(),
+            CreateHelsingborg());
+
+        await fixture.Job.RunAsync();
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(2, result.Skipped);
+
+        Assert.Equal(2, fixture.RawRepository.SavedResponses.Count);
+        Assert.Equal(2, fixture.ForecastRepository.SavedSnapshots.Count);
+        Assert.Equal(2, fixture.ApiClient.RequestedLatitudes.Count);
+    }
+
     [Fact]
     public async Task RunAsync_ApiFailure_ContinuesWithNextLocation()
     {
         using var fixture = new JobFixture(
             CreateMalmo(),
-            new WeatherLocationOptions
-            {
-                Name = "Helsingborg",
-                Latitude = 56.0465,
-                Longitude = 12.6945
-            });
+            CreateHelsingborg());
 
         fixture.ApiClient.FailingLatitude = 55.6050;
 
@@ -95,6 +204,16 @@ public class CollectForecastsJobTests
             Name = "Malmö",
             Latitude = 55.6050,
             Longitude = 13.0038
+        };
+    }
+
+    private static WeatherLocationOptions CreateHelsingborg()
+    {
+        return new WeatherLocationOptions
+        {
+            Name = "Helsingborg",
+            Latitude = 56.0465,
+            Longitude = 12.6945
         };
     }
 

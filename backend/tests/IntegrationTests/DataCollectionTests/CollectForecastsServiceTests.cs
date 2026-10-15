@@ -1,4 +1,3 @@
-
 using System.Text.Json;
 using Clarus.Application.DataCollection;
 using Clarus.Infrastructure.Persistence.MongoDb;
@@ -16,8 +15,15 @@ public class CollectForecastsServiceTests
     private const double MalmoLatitude = 55.6050;
     private const double MalmoLongitude = 13.0038;
 
-    [Fact]
-    public async Task CollectAsync_ForMalmo_SavesRawResponseAndCompleteSnapshot()
+    private const double HelsingborgLatitude = 56.0465;
+    private const double HelsingborgLongitude = 12.6945;
+
+    [Theory]
+    [InlineData(MalmoLatitude, MalmoLongitude)]
+    [InlineData(HelsingborgLatitude, HelsingborgLongitude)]
+    public async Task CollectAsync_ForLocation_SavesRawResponseAndCompleteSnapshot(
+        double latitude,
+        double longitude)
     {
         var configuration = new ConfigurationBuilder()
             .AddUserSecrets<CollectForecastsServiceTests>()
@@ -72,15 +78,15 @@ public class CollectForecastsServiceTests
         {
             // Hämtar en riktig prognos och sparar båda dokumenttyperna
             var result = await service.CollectAsync(
-                MalmoLatitude,
-                MalmoLongitude);
+                latitude,
+                longitude);
 
             savedRawId = result.Id;
 
             Assert.NotEqual(Guid.Empty, result.Id);
             Assert.Equal("smhi-snow", result.SourceKey);
-            Assert.Equal(MalmoLatitude, result.RequestedLatitude);
-            Assert.Equal(MalmoLongitude, result.RequestedLongitude);
+            Assert.Equal(latitude, result.RequestedLatitude);
+            Assert.Equal(longitude, result.RequestedLongitude);
             Assert.False(string.IsNullOrWhiteSpace(result.RawJson));
 
             // Verifierar det oförändrade råsvaret
@@ -92,6 +98,14 @@ public class CollectForecastsServiceTests
             Assert.Equal(result.SourceKey, savedRaw.SourceKey);
             Assert.Equal(result.RawJson, savedRaw.RawJson);
             Assert.Equal(result.RequestUri, savedRaw.RequestUri);
+
+            Assert.Equal(
+                latitude,
+                savedRaw.RequestedLatitude);
+
+            Assert.Equal(
+                longitude,
+                savedRaw.RequestedLongitude);
 
             // MongoDB lagrar datum med millisekunders precision
             Assert.True(
@@ -109,11 +123,11 @@ public class CollectForecastsServiceTests
             Assert.Equal(result.SourceKey, snapshot.SourceKey);
 
             Assert.Equal(
-                MalmoLatitude,
+                latitude,
                 snapshot.RequestedCoordinate.Latitude);
 
             Assert.Equal(
-                MalmoLongitude,
+                longitude,
                 snapshot.RequestedCoordinate.Longitude);
 
             Assert.True(
