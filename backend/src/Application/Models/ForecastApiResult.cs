@@ -1,7 +1,7 @@
 namespace Clarus.Application.Models;
 
 public class ForecastApiResult
-{   
+{
     // Representerar resultatet från en väderprognos-API-förfrågan.
     public ForecastApiResult(
         string sourceKey,
@@ -9,7 +9,9 @@ public class ForecastApiResult
         double requestedLongitude,
         Uri requestUri,
         DateTimeOffset retrievedAtUtc,
-        string rawJson)
+        string rawJson,
+        DateTimeOffset? expiresAtUtc = null,
+        DateTimeOffset? lastModifiedAtUtc = null)
     {
         SourceKey = sourceKey;
         RequestedLatitude = requestedLatitude;
@@ -17,6 +19,8 @@ public class ForecastApiResult
         RequestUri = requestUri;
         RetrievedAtUtc = retrievedAtUtc;
         RawJson = rawJson;
+        ExpiresAtUtc = expiresAtUtc;
+        LastModifiedAtUtc = lastModifiedAtUtc;
     }
 
     public string SourceKey { get; init; }
@@ -30,4 +34,8 @@ public class ForecastApiResult
     public DateTimeOffset RetrievedAtUtc { get; init; }
 
     public string RawJson { get; init; }
+
+    public DateTimeOffset? ExpiresAtUtc { get; init; }
+
+    public DateTimeOffset? LastModifiedAtUtc { get; init; }
 }

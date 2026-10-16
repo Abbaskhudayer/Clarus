@@ -1,3 +1,4 @@
+using System.Net;
 using Clarus.Application.DataCollection;
 using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Interfaces.WeatherApis;
@@ -6,6 +7,7 @@ using Clarus.Domain.DataCollection;
 using Clarus.Domain.Forecasts;
 using Clarus.Domain.Locations;
 using Clarus.Infrastructure.Configuration;
+using Clarus.Infrastructure.WeatherApis.MetNorway;
 using Clarus.Worker.Jobs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -197,6 +199,284 @@ public class CollectForecastsJobTests
         Assert.Empty(fixture.RawRepository.SavedResponses);
     }
 
+    // Kontrollerar att båda prognoskällorna samlas in för båda orterna
+    [Fact]
+    public async Task RunAsync_TwoSourcesAndLocations_CollectsFourSnapshots()
+    {
+        using var fixture = new JobFixture(
+            true,
+            CreateMalmo(),
+            CreateHelsingborg());
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(4, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(0, result.Skipped);
+
+        Assert.Equal(4, fixture.RawRepository.SavedResponses.Count);
+        Assert.Equal(4, fixture.ForecastRepository.SavedSnapshots.Count);
+
+        Assert.Equal(
+            2,
+            fixture.ForecastRepository.SavedSnapshots.Count(
+                snapshot => snapshot.SourceKey == "smhi-snow"));
+
+        Assert.Equal(
+            2,
+            fixture.ForecastRepository.SavedSnapshots.Count(
+                snapshot => snapshot.SourceKey == "met-norway"));
+    }
+
+    [Fact]
+    public async Task RunAsync_TwoSources_AlreadyCollectedToday_SkipsBoth()
+    {
+        using var fixture = new JobFixture(
+            true,
+            CreateMalmo(),
+            CreateHelsingborg());
+
+        await fixture.Job.RunAsync();
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(4, result.Skipped);
+
+        Assert.Equal(4, fixture.RawRepository.SavedResponses.Count);
+        Assert.Equal(4, fixture.ForecastRepository.SavedSnapshots.Count);
+    }
+
+    // En felande prognoskälla får inte stoppa den andra
+    [Fact]
+    public async Task RunAsync_MetFailure_DoesNotStopSmhi()
+    {
+        using var fixture = new JobFixture(
+            true,
+            CreateMalmo(),
+            CreateHelsingborg());
+
+        fixture.MetApiClient.FailingLatitude = 55.6050;
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(3, result.Succeeded);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(0, result.Skipped);
+
+        Assert.Equal(3, fixture.RawRepository.SavedResponses.Count);
+        Assert.Equal(3, fixture.ForecastRepository.SavedSnapshots.Count);
+
+        Assert.Equal(
+            2,
+            fixture.ForecastRepository.SavedSnapshots.Count(
+                snapshot => snapshot.SourceKey == "smhi-snow"));
+
+        Assert.Single(
+            fixture.ForecastRepository.SavedSnapshots,
+            snapshot =>
+                snapshot.SourceKey == "met-norway" &&
+                snapshot.RequestedCoordinate.Latitude == 56.0465);
+    }
+
+    [Fact]
+    public async Task RunAsync_SmhiAlreadyCollected_StillCollectsMet()
+    {
+        using var fixture = new JobFixture(
+            true,
+            CreateMalmo());
+
+        var existingRawResponse = new RawWeatherApiResponse(
+            "smhi-snow",
+            55.6050,
+            13.0038,
+            new Uri("https://example.com/forecast"),
+            TestTime.ToUniversalTime(),
+            """{"test":"forecast"}""");
+
+        fixture.ForecastRepository.SavedSnapshots.Add(
+            new FakeMapper().Map(existingRawResponse));
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(1, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, result.Skipped);
+
+        var savedRaw = Assert.Single(
+            fixture.RawRepository.SavedResponses);
+
+        Assert.Equal("met-norway", savedRaw.SourceKey);
+    }
+
+    [Fact]
+    public async Task RunAsync_ValidMetCache_DoesNotMakeHttpRequest()
+    {
+        var requestCount = 0;
+
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        var metClient = new MetNorwayForecastClient(httpClient);
+
+        using var fixture = new JobFixture(
+            metClient,
+            CreateMalmo());
+
+        var raw = CreateCachedMetResponse(
+            expiresAtUtc: TestTime.ToUniversalTime().AddHours(1));
+
+        fixture.RawRepository.SavedResponses.Add(raw);
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(1, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal(0, requestCount);
+
+        // MET:s tidigare rådata behålls medan SMHI samlas in
+        Assert.Equal(2, fixture.RawRepository.SavedResponses.Count);
+
+        var cached = Assert.Single(
+            fixture.RawRepository.SavedResponses,
+            response => response.SourceKey == "met-norway");
+
+        Assert.Equal(raw.Id, cached.Id);
+        Assert.Equal(raw.RawJson, cached.RawJson);
+
+        Assert.Single(
+            fixture.RawRepository.SavedResponses,
+            response => response.SourceKey == "smhi-snow");
+
+        var snapshot = Assert.Single(
+            fixture.ForecastRepository.SavedSnapshots);
+
+        Assert.Equal("smhi-snow", snapshot.SourceKey);
+    }
+
+    [Fact]
+    public async Task RunAsync_NotModified_UpdatesCacheWithoutNewSnapshot()
+    {
+        var lastModified = DateTimeOffset.Parse(
+            "2026-10-11T05:00:00Z");
+
+        var newExpires = TestTime.ToUniversalTime().AddHours(1);
+
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            Assert.Equal(
+                lastModified,
+                request.Headers.IfModifiedSince);
+
+            var response = new HttpResponseMessage(
+                HttpStatusCode.NotModified)
+            {
+                Content = new ByteArrayContent([])
+            };
+
+            response.Content.Headers.Expires = newExpires;
+
+            return response;
+        });
+
+        using var httpClient = new HttpClient(handler);
+        var metClient = new MetNorwayForecastClient(httpClient);
+
+        using var fixture = new JobFixture(
+            metClient,
+            CreateMalmo());
+
+        var raw = CreateCachedMetResponse(
+            expiresAtUtc: TestTime.ToUniversalTime().AddHours(-1),
+            lastModifiedAtUtc: lastModified);
+
+        fixture.RawRepository.SavedResponses.Add(raw);
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(1, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, result.Skipped);
+
+        // Ett 304-svar skapar ingen ny MET-rådata eller nytt MET-snapshot
+        Assert.Equal(2, fixture.RawRepository.SavedResponses.Count);
+
+        var cached = Assert.Single(
+            fixture.RawRepository.SavedResponses,
+            response => response.SourceKey == "met-norway");
+
+        Assert.Equal(raw.Id, cached.Id);
+        Assert.Equal(newExpires, cached.ExpiresAtUtc);
+        Assert.Equal(raw.RawJson, cached.RawJson);
+
+        Assert.Single(
+            fixture.RawRepository.SavedResponses,
+            response => response.SourceKey == "smhi-snow");
+
+        var snapshot = Assert.Single(
+            fixture.ForecastRepository.SavedSnapshots);
+
+        Assert.Equal("smhi-snow", snapshot.SourceKey);
+    }
+
+    [Fact]
+    public async Task RunAsync_Met429_StopsFurtherMetRequests()
+    {
+        var metRequests = 0;
+
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            metRequests++;
+
+            return new HttpResponseMessage(
+                HttpStatusCode.TooManyRequests);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        var metClient = new MetNorwayForecastClient(httpClient);
+
+        using var fixture = new JobFixture(
+            metClient,
+            CreateMalmo(),
+            CreateHelsingborg());
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(2, result.Succeeded);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal(1, metRequests);
+
+        Assert.Equal(
+            2,
+            fixture.ForecastRepository.SavedSnapshots.Count);
+
+        Assert.All(
+            fixture.ForecastRepository.SavedSnapshots,
+            snapshot => Assert.Equal("smhi-snow", snapshot.SourceKey));
+    }
+
+    private static RawWeatherApiResponse CreateCachedMetResponse(
+        DateTimeOffset expiresAtUtc,
+        DateTimeOffset? lastModifiedAtUtc = null)
+    {
+        return new RawWeatherApiResponse(
+            "met-norway",
+            55.6050,
+            13.0038,
+            new Uri("https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=55.605&lon=13.0038"),
+            TestTime.ToUniversalTime().AddDays(-1),
+            """{"test":"cached-forecast"}""",
+            expiresAtUtc,
+            lastModifiedAtUtc);
+    }
+
     private static WeatherLocationOptions CreateMalmo()
     {
         return new WeatherLocationOptions
@@ -223,24 +503,64 @@ public class CollectForecastsJobTests
         private readonly ServiceProvider _provider;
 
         public JobFixture(params WeatherLocationOptions[] locations)
+            : this(null, false, locations)
+        {
+        }
+
+        public JobFixture(
+            bool includeMetNorway,
+            params WeatherLocationOptions[] locations)
+            : this(null, includeMetNorway, locations)
+        {
+        }
+
+        public JobFixture(
+            MetNorwayForecastClient metClient,
+            params WeatherLocationOptions[] locations)
+            : this(metClient, true, locations)
+        {
+        }
+
+        private JobFixture(
+            MetNorwayForecastClient? metClient,
+            bool includeMetNorway,
+            WeatherLocationOptions[] locations)
         {
             var timeProvider = new FixedTimeProvider(
                 TestTime.ToUniversalTime());
 
-            ApiClient = new FakeApiClient(timeProvider);
+            ApiClient = new FakeApiClient(
+                timeProvider,
+                "smhi-snow");
+
+            MetApiClient = new FakeApiClient(
+                timeProvider,
+                "met-norway");
+
             RawRepository = new FakeRawRepository();
             ForecastRepository = new FakeForecastRepository();
 
             var services = new ServiceCollection();
 
             services.AddSingleton<IForecastApiClient>(ApiClient);
+
             services.AddSingleton<IRawWeatherApiResponseRepository>(
                 RawRepository);
+
             services.AddSingleton<IForecastRepository>(
                 ForecastRepository);
 
-            services.AddSingleton<IForecastSnapshotMapper,
-                FakeMapper>();
+            services.AddSingleton<IForecastSnapshotMapper>(
+                new FakeMapper());
+
+            if (includeMetNorway)
+            {
+                services.AddSingleton<IForecastApiClient>(
+                    (IForecastApiClient?)metClient ?? MetApiClient);
+
+                services.AddSingleton<IForecastSnapshotMapper>(
+                    new FakeMapper("met-norway"));
+            }
 
             services.AddScoped<CollectForecastsService>();
 
@@ -258,6 +578,8 @@ public class CollectForecastsJobTests
         public CollectForecastsJob Job { get; }
 
         public FakeApiClient ApiClient { get; }
+
+        public FakeApiClient MetApiClient { get; }
 
         public FakeRawRepository RawRepository { get; }
 
@@ -277,9 +599,10 @@ public class CollectForecastsJobTests
 
     // Simulerar prognoshämtning och valfria API-fel
     private sealed class FakeApiClient(
-        TimeProvider timeProvider) : IForecastApiClient
+        TimeProvider timeProvider,
+        string sourceKey) : IForecastApiClient
     {
-        public string SourceKey => "smhi-snow";
+        public string SourceKey => sourceKey;
 
         public double? FailingLatitude { get; set; }
 
@@ -310,9 +633,10 @@ public class CollectForecastsJobTests
         }
     }
 
-    private sealed class FakeMapper : IForecastSnapshotMapper
+    private sealed class FakeMapper(
+        string sourceKey = "smhi-snow") : IForecastSnapshotMapper
     {
-        public string SourceKey => "smhi-snow";
+        public string SourceKey => sourceKey;
 
         public ForecastSnapshot Map(
             RawWeatherApiResponse rawResponse)
@@ -388,6 +712,35 @@ public class CollectForecastsJobTests
             IReadOnlyList<RawWeatherApiResponse> results = [];
             return Task.FromResult(results);
         }
+
+        public Task UpdateExpiresAtUtcAsync(
+            Guid id,
+            DateTimeOffset expiresAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            var index = SavedResponses.FindIndex(x => x.Id == id);
+
+            if (index < 0)
+            {
+                throw new InvalidOperationException(
+                    "Cached raw response was not found.");
+            }
+
+            var existing = SavedResponses[index];
+
+            SavedResponses[index] = new RawWeatherApiResponse(
+                existing.Id,
+                existing.SourceKey,
+                existing.RequestedLatitude,
+                existing.RequestedLongitude,
+                existing.RequestUri,
+                existing.RetrievedAtUtc,
+                existing.RawJson,
+                expiresAtUtc,
+                existing.LastModifiedAtUtc);
+
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeForecastRepository : IForecastRepository
@@ -447,6 +800,20 @@ public class CollectForecastsJobTests
         {
             IReadOnlyList<ForecastSnapshot> results = [];
             return Task.FromResult(results);
+        }
+    }
+
+    private sealed class StubHttpMessageHandler(
+        Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return Task.FromResult(responseFactory(request));
         }
     }
 }

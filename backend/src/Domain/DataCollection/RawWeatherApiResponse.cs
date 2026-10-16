@@ -10,7 +10,9 @@ public class RawWeatherApiResponse
         double requestedLongitude,
         Uri requestUri,
         DateTimeOffset retrievedAtUtc,
-        string rawJson)
+        string rawJson,
+        DateTimeOffset? expiresAtUtc = null,
+        DateTimeOffset? lastModifiedAtUtc = null)
         : this(
             Guid.NewGuid(),
             sourceKey,
@@ -18,7 +20,9 @@ public class RawWeatherApiResponse
             requestedLongitude,
             requestUri,
             retrievedAtUtc,
-            rawJson)
+            rawJson,
+            expiresAtUtc,
+            lastModifiedAtUtc)
     {
     }
 
@@ -30,7 +34,9 @@ public class RawWeatherApiResponse
         double requestedLongitude,
         Uri requestUri,
         DateTimeOffset retrievedAtUtc,
-        string rawJson)
+        string rawJson,
+        DateTimeOffset? expiresAtUtc = null,
+        DateTimeOffset? lastModifiedAtUtc = null)
     {
         if (id == Guid.Empty)
         {
@@ -90,6 +96,8 @@ public class RawWeatherApiResponse
         RequestUri = requestUri;
         RetrievedAtUtc = retrievedAtUtc.ToUniversalTime();
         RawJson = rawJson;
+        ExpiresAtUtc = expiresAtUtc?.ToUniversalTime();
+        LastModifiedAtUtc = lastModifiedAtUtc?.ToUniversalTime();
     }
 
     public Guid Id { get; init; }
@@ -105,6 +113,11 @@ public class RawWeatherApiResponse
     public DateTimeOffset RetrievedAtUtc { get; init; }
 
     public string RawJson { get; init; }
+
+    // HTTP-cachens giltighetstid och senaste ändringstid
+    public DateTimeOffset? ExpiresAtUtc { get; init; }
+
+    public DateTimeOffset? LastModifiedAtUtc { get; init; }
 
     private static bool IsLatitudeInvalid(double latitude)
     {

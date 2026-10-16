@@ -1,4 +1,3 @@
-
 using Clarus.Application.DataCollection;
 using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Interfaces.WeatherApis;
@@ -239,6 +238,37 @@ public class CollectForecastsServiceTests
     }
 
     [Fact]
+    public async Task SaveResultAsync_PreservesHttpCacheMetadata()
+    {
+        var service = CreateService(
+            new FakeForecastApiClient(),
+            new FakeRawRepository(),
+            new FakeForecastSnapshotMapper(),
+            new FakeForecastRepository());
+
+        var expires = DateTimeOffset.Parse(
+            "2026-10-12T12:00:00Z");
+
+        var lastModified = DateTimeOffset.Parse(
+            "2026-10-12T06:00:00Z");
+
+        var result = new ForecastApiResult(
+            "smhi-snow",
+            Latitude,
+            Longitude,
+            RequestUri,
+            RetrievedAtUtc,
+            RawJson,
+            expires,
+            lastModified);
+
+        var raw = await service.SaveResultAsync(result);
+
+        Assert.Equal(expires, raw.ExpiresAtUtc);
+        Assert.Equal(lastModified, raw.LastModifiedAtUtc);
+    }
+
+    [Fact]
     public void Constructor_DifferentSourceKeys_ThrowsArgumentException()
     {
         var apiClient = new FakeForecastApiClient();
@@ -355,6 +385,14 @@ public class CollectForecastsServiceTests
         {
             IReadOnlyList<RawWeatherApiResponse> results = [];
             return Task.FromResult(results);
+        }
+
+        public Task UpdateExpiresAtUtcAsync(
+            Guid id,
+            DateTimeOffset expiresAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
         }
     }
 

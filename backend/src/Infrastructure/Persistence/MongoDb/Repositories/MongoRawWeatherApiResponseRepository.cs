@@ -87,7 +87,7 @@ public class MongoRawWeatherApiResponseRepository : IRawWeatherApiResponseReposi
             : ToDomain(document);
     }
 
-    // Hämtar historiska råsvar inom ett tidsintervall i kronologisk ordning
+    // Hämtar historiska råsvar inom ett visst tidsintervall i kronologisk ordning
     public async Task<IReadOnlyList<RawWeatherApiResponse>> GetHistoryAsync(
         string sourceKey,
         double requestedLatitude,
@@ -135,6 +135,43 @@ public class MongoRawWeatherApiResponseRepository : IRawWeatherApiResponseReposi
             .ToList();
     }
 
+    // Förlänger cachens giltighet utan att skapa ett nytt råsvar
+    public async Task UpdateExpiresAtUtcAsync(
+        Guid id,
+        DateTimeOffset expiresAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (id == Guid.Empty)
+        {
+            throw new ArgumentException(
+                "Id cannot be empty.",
+                nameof(id));
+        }
+
+        if (expiresAtUtc == default)
+        {
+            throw new ArgumentException(
+                "Expiration time is required.",
+                nameof(expiresAtUtc));
+        }
+
+        var update = Builders<RawWeatherApiResponseDocument>
+            .Update.Set(
+                x => x.ExpiresAtUtc,
+                expiresAtUtc.UtcDateTime);
+
+        var result = await _collection.UpdateOneAsync(
+            x => x.Id == id,
+            update,
+            cancellationToken: cancellationToken);
+
+        if (result.MatchedCount == 0)
+        {
+            throw new InvalidOperationException(
+                "Cached raw response was not found.");
+        }
+    }
+
     // Översätter domänmodellen till MongoDB:s lagringsmodell
     private static RawWeatherApiResponseDocument ToDocument(
         RawWeatherApiResponse response)
@@ -147,7 +184,9 @@ public class MongoRawWeatherApiResponseRepository : IRawWeatherApiResponseReposi
             RequestedLongitude = response.RequestedLongitude,
             RequestUri = response.RequestUri.ToString(),
             RetrievedAtUtc = response.RetrievedAtUtc.UtcDateTime,
-            RawJson = response.RawJson
+            RawJson = response.RawJson,
+            ExpiresAtUtc = response.ExpiresAtUtc?.UtcDateTime,
+            LastModifiedAtUtc = response.LastModifiedAtUtc?.UtcDateTime
         };
     }
 
@@ -165,7 +204,21 @@ public class MongoRawWeatherApiResponseRepository : IRawWeatherApiResponseReposi
                 DateTime.SpecifyKind(
                     document.RetrievedAtUtc,
                     DateTimeKind.Utc)),
-            document.RawJson);
+            document.RawJson,
+            ToUtcOffset(document.ExpiresAtUtc),
+            ToUtcOffset(document.LastModifiedAtUtc));
+    }
+
+    // Återskapar HTTP-tidsstämplar i UTC
+    private static DateTimeOffset? ToUtcOffset(DateTime? value)
+    {
+        if (!value.HasValue)
+        {
+            return null;
+        }
+
+        return new DateTimeOffset(
+            DateTime.SpecifyKind(value.Value, DateTimeKind.Utc));
     }
 
     private static void ValidateSourceAndCoordinates(

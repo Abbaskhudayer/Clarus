@@ -30,4 +30,14 @@ public class RawWeatherApiResponseDocument
 
     [BsonElement("rawJson")]
     public string RawJson { get; init; } = string.Empty;
+
+    [BsonElement("expiresAtUtc")]
+    [BsonIgnoreIfNull]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime? ExpiresAtUtc { get; init; }
+
+    [BsonElement("lastModifiedAtUtc")]
+    [BsonIgnoreIfNull]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime? LastModifiedAtUtc { get; init; }
 }
