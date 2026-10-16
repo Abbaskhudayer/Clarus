@@ -1,6 +1,6 @@
-﻿
-using Clarus.Application.Interfaces.Persistence;
+﻿using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Interfaces.WeatherApis;
+using Clarus.Application.Models;
 using Clarus.Domain.DataCollection;
 
 namespace Clarus.Application.DataCollection;
@@ -54,13 +54,35 @@ public class CollectForecastsService
             longitude,
             cancellationToken);
 
+        return await SaveResultAsync(result, cancellationToken);
+    }
+
+    // Sparar ett redan hämtat svar utan att göra ett nytt API-anrop
+    public async Task<RawWeatherApiResponse> SaveResultAsync(
+        ForecastApiResult result,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        if (!string.Equals(
+            result.SourceKey,
+            _forecastApiClient.SourceKey,
+            StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "Forecast result belongs to a different source.",
+                nameof(result));
+        }
+
         var rawResponse = new RawWeatherApiResponse(
             result.SourceKey,
             result.RequestedLatitude,
             result.RequestedLongitude,
             result.RequestUri,
             result.RetrievedAtUtc,
-            result.RawJson);
+            result.RawJson,
+            result.ExpiresAtUtc,
+            result.LastModifiedAtUtc);
 
         // Sparar originalsvaret innan det bearbetas
         await _rawRepository.SaveAsync(

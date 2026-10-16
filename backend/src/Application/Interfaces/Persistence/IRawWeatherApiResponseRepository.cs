@@ -30,4 +30,10 @@ public interface IRawWeatherApiResponseRepository
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
         CancellationToken cancellationToken = default);
+
+    // Uppdaterar giltighetstiden när API:et bekräftar oförändrad data
+    Task UpdateExpiresAtUtcAsync(
+        Guid id,
+        DateTimeOffset expiresAtUtc,
+        CancellationToken cancellationToken = default);
 }

@@ -1,9 +1,10 @@
-using Clarus.Application.DataCollection;
+using System.Net;
 using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Interfaces.WeatherApis;
 using Clarus.Infrastructure.Configuration;
 using Clarus.Infrastructure.Persistence.MongoDb;
 using Clarus.Infrastructure.Persistence.MongoDb.Repositories;
+using Clarus.Infrastructure.WeatherApis.MetNorway;
 using Clarus.Infrastructure.WeatherApis.Smhi;
 using Clarus.Worker.Jobs;
 using Clarus.Worker.Scheduling;
@@ -66,6 +67,15 @@ foreach (var location in locations)
     }
 }
 
+// Läser MET Norways kontaktuppgift från säker konfiguration
+var metNorwayUserAgent = builder.Configuration["MetNorway:UserAgent"];
+
+if (string.IsNullOrWhiteSpace(metNorwayUserAgent))
+{
+    throw new InvalidOperationException(
+        "MetNorway:UserAgent is missing.");
+}
+
 builder.Services.AddSingleton(mongoDbOptions);
 builder.Services.AddSingleton<ClarusMongoDatabase>();
 
@@ -80,18 +90,38 @@ builder.Services.AddSingleton<
 builder.Services.AddSingleton<MongoDbIndexInitializer>();
 
 // Registrerar SMHI som första prognoskälla
-builder.Services.AddHttpClient<
-    IForecastApiClient,
-    SmhiForecastClient>(client =>
+builder.Services.AddHttpClient<SmhiForecastClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(30);
 });
+
+builder.Services.AddTransient<IForecastApiClient>(
+    provider => provider.GetRequiredService<SmhiForecastClient>());
 
 builder.Services.AddTransient<
     IForecastSnapshotMapper,
     SmhiForecastMapper>();
 
-builder.Services.AddScoped<CollectForecastsService>();
+// Registrerar MET med separat HTTP-konfiguration och Gzip
+builder.Services.AddHttpClient<MetNorwayForecastClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+
+    client.DefaultRequestHeaders.UserAgent.ParseAdd(
+        metNorwayUserAgent);
+})
+.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    AutomaticDecompression =
+        DecompressionMethods.GZip | DecompressionMethods.Deflate
+});
+
+builder.Services.AddTransient<IForecastApiClient>(
+    provider => provider.GetRequiredService<MetNorwayForecastClient>());
+
+builder.Services.AddTransient<
+    IForecastSnapshotMapper,
+    MetNorwayForecastMapper>();
 
 // Delad konfiguration och tidsinformation
 builder.Services.AddSingleton<IReadOnlyList<WeatherLocationOptions>>(
@@ -162,7 +192,7 @@ if (runOnce || runAsContainerJob)
     if (result.Failed > 0)
     {
         throw new InvalidOperationException(
-            $"Forecast collection failed for {result.Failed} location(s).");
+            $"Forecast collection failed for {result.Failed} source/location combination(s).");
     }
 
     logger.LogInformation(
