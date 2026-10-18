@@ -5,6 +5,7 @@ using Clarus.Infrastructure.Configuration;
 using Clarus.Infrastructure.Persistence.MongoDb;
 using Clarus.Infrastructure.Persistence.MongoDb.Repositories;
 using Clarus.Infrastructure.WeatherApis.MetNorway;
+using Clarus.Infrastructure.WeatherApis.OpenMeteo;
 using Clarus.Infrastructure.WeatherApis.Smhi;
 using Clarus.Worker.Jobs;
 using Clarus.Worker.Scheduling;
@@ -122,6 +123,19 @@ builder.Services.AddTransient<IForecastApiClient>(
 builder.Services.AddTransient<
     IForecastSnapshotMapper,
     MetNorwayForecastMapper>();
+
+// Registrerar DWD ICON med Open-Meteos API
+builder.Services.AddHttpClient<DwdIconForecastClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+
+builder.Services.AddTransient<IForecastApiClient>(
+    provider => provider.GetRequiredService<DwdIconForecastClient>());
+
+builder.Services.AddTransient<
+    IForecastSnapshotMapper,
+    DwdIconForecastMapper>();
 
 // Delad konfiguration och tidsinformation
 builder.Services.AddSingleton<IReadOnlyList<WeatherLocationOptions>>(

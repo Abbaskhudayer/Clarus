@@ -4,6 +4,7 @@ using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Interfaces.WeatherApis;
 using Clarus.Infrastructure.Configuration;
 using Clarus.Infrastructure.WeatherApis.MetNorway;
+using Clarus.Worker.Scheduling;
 
 namespace Clarus.Worker.Jobs;
 
@@ -15,6 +16,8 @@ public class CollectForecastsJob
     private readonly TimeProvider _timeProvider;
     private readonly TimeZoneInfo _timeZone;
     private readonly ILogger<CollectForecastsJob> _logger;
+    private readonly TimeOnly _forecastTime;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
     private readonly SemaphoreSlim _runGate = new(1, 1);
 
     public CollectForecastsJob(
@@ -22,13 +25,24 @@ public class CollectForecastsJob
         IReadOnlyList<WeatherLocationOptions> locations,
         TimeProvider timeProvider,
         TimeZoneInfo timeZone,
-        ILogger<CollectForecastsJob> logger)
+        ILogger<CollectForecastsJob> logger,
+        IConfiguration configuration,
+        Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
     {
         _scopeFactory = scopeFactory;
         _locations = locations;
         _timeProvider = timeProvider;
         _timeZone = timeZone;
         _logger = logger;
+
+        _forecastTime =
+            WeatherDataCollectionBackgroundService.GetForecastTime(
+                configuration);
+
+        // Här initieras fördröjningsfunktionen, om den inte tillhandahålls av anroparen
+        _delayAsync = delayAsync
+            ?? ((delay, cancellationToken) =>
+                Task.Delay(delay, _timeProvider, cancellationToken));
     }
 
     // Samlar in prognoser utan att en felande ort stoppar övriga
@@ -95,15 +109,77 @@ public class CollectForecastsJob
             var throttledSources = new HashSet<string>(
                 StringComparer.Ordinal);
 
-            foreach (var location in _locations)
+            // Endast anrop som får HTTP 503 får ett extra försök
+            var retryCandidates = new List<(
+                WeatherLocationOptions Location,
+                IForecastApiClient Client)>();
+
+            for (var attempt = 0; attempt < 2; attempt++)
             {
-                foreach (var apiClient in apiClients)
+                if (attempt == 1)
+                {
+                    if (retryCandidates.Count == 0)
+                    {
+                        break;
+                    }
+
+                    var nowUtc = _timeProvider.GetUtcNow();
+
+                    var localDate = TimeZoneInfo.ConvertTime(
+                        nowUtc,
+                        _timeZone).Date;
+
+                    var retryLocalTime = DateTime.SpecifyKind(
+                        localDate
+                            .Add(_forecastTime.ToTimeSpan())
+                            .AddMinutes(5),
+                        DateTimeKind.Unspecified);
+
+                    var retryAtUtc = new DateTimeOffset(
+                        TimeZoneInfo.ConvertTimeToUtc(
+                            retryLocalTime,
+                            _timeZone));
+
+                    var delay = retryAtUtc - nowUtc;
+
+                    // Väntar till 06:35 vid ordinarie hämtning 06:30
+                    if (delay > TimeSpan.Zero)
+                    {
+                        _logger.LogInformation(
+                            "Waiting until {RetryAtUtc} to retry HTTP 503 forecasts.",
+                            retryAtUtc);
+
+                        await _delayAsync(delay, cancellationToken);
+                    }
+                }
+
+                IEnumerable<(
+                    WeatherLocationOptions Location,
+                    IForecastApiClient Client)> requests =
+                    attempt == 0
+                        ? _locations.SelectMany(
+                            location => apiClients.Select(
+                                apiClient => (
+                                    Location: location,
+                                    Client: apiClient)))
+                        : retryCandidates;
+
+                foreach (var (location, apiClient) in requests)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
                     if (throttledSources.Contains(apiClient.SourceKey))
                     {
-                        skipped++;
+                        // Ett tidigare 503 räknas som misslyckat vid 429
+                        if (attempt == 1)
+                        {
+                            failed++;
+                        }
+                        else
+                        {
+                            skipped++;
+                        }
+
                         continue;
                     }
 
@@ -239,6 +315,19 @@ public class CollectForecastsJob
                         when (cancellationToken.IsCancellationRequested)
                     {
                         throw;
+                    }
+                    catch (HttpRequestException exception)
+                        when (exception.StatusCode ==
+                              HttpStatusCode.ServiceUnavailable &&
+                              attempt == 0)
+                    {
+                        retryCandidates.Add((location, apiClient));
+
+                        _logger.LogWarning(
+                            exception,
+                            "Forecast source {Source} returned HTTP 503 for {Location}. One retry is scheduled.",
+                            apiClient.SourceKey,
+                            location.Name);
                     }
                     catch (HttpRequestException exception)
                         when (exception.StatusCode == HttpStatusCode.TooManyRequests)
