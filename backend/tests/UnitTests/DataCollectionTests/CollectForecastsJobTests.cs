@@ -9,6 +9,7 @@ using Clarus.Domain.Locations;
 using Clarus.Infrastructure.Configuration;
 using Clarus.Infrastructure.WeatherApis.MetNorway;
 using Clarus.Worker.Jobs;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -462,6 +463,214 @@ public class CollectForecastsJobTests
             snapshot => Assert.Equal("smhi-snow", snapshot.SourceKey));
     }
 
+    // Samtliga prognoskällor ska kunna återhämta sig efter HTTP 503
+    [Theory]
+    [InlineData("smhi-snow")]
+    [InlineData("met-norway")]
+    [InlineData("dwd-icon")]
+    public async Task RunAsync_Http503_RetriesOnceAndSavesForecast(
+        string sourceKey)
+    {
+        using var fixture = new JobFixture(
+            true,
+            true,
+            CreateMalmo());
+
+        var failingClient = sourceKey switch
+        {
+            "smhi-snow" => fixture.ApiClient,
+            "met-norway" => fixture.MetApiClient,
+            "dwd-icon" => fixture.DwdApiClient,
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(sourceKey))
+        };
+
+        failingClient.FailingLatitude = 55.6050;
+        failingClient.FailureStatusCode =
+            HttpStatusCode.ServiceUnavailable;
+        failingClient.FailuresBeforeSuccess = 1;
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(3, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(0, result.Skipped);
+
+        Assert.Equal(
+            2,
+            failingClient.RequestedLatitudes.Count);
+
+        Assert.Single(fixture.RetryDelays);
+        Assert.Equal(
+            TimeSpan.FromMinutes(5),
+            fixture.RetryDelays[0]);
+
+        Assert.Equal(3, fixture.RawRepository.SavedResponses.Count);
+        Assert.Equal(3, fixture.ForecastRepository.SavedSnapshots.Count);
+
+        Assert.Single(
+            fixture.ForecastRepository.SavedSnapshots,
+            snapshot => snapshot.SourceKey == sourceKey);
+    }
+
+    [Fact]
+    public async Task RunAsync_Http503_RetriesOnlyFailedSourceAndLocation()
+    {
+        using var fixture = new JobFixture(
+            true,
+            true,
+            CreateMalmo(),
+            CreateHelsingborg());
+
+        fixture.ApiClient.FailingLatitude = 56.0465;
+        fixture.ApiClient.FailureStatusCode =
+            HttpStatusCode.ServiceUnavailable;
+        fixture.ApiClient.FailuresBeforeSuccess = 1;
+
+        fixture.DwdApiClient.FailingLatitude = 55.6050;
+        fixture.DwdApiClient.FailureStatusCode =
+            HttpStatusCode.ServiceUnavailable;
+        fixture.DwdApiClient.FailuresBeforeSuccess = 1;
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(6, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(0, result.Skipped);
+
+        // Två misslyckade anrop väntar tillsammans till 06:35
+        Assert.Single(fixture.RetryDelays);
+        Assert.Equal(
+            TimeSpan.FromMinutes(5),
+            fixture.RetryDelays[0]);
+
+        Assert.Equal(3, fixture.ApiClient.RequestedLatitudes.Count);
+        Assert.Equal(2, fixture.MetApiClient.RequestedLatitudes.Count);
+        Assert.Equal(3, fixture.DwdApiClient.RequestedLatitudes.Count);
+
+        Assert.Equal(
+            2,
+            fixture.ApiClient.RequestedLatitudes.Count(
+                latitude => latitude == 56.0465));
+
+        Assert.Equal(
+            2,
+            fixture.DwdApiClient.RequestedLatitudes.Count(
+                latitude => latitude == 55.6050));
+
+        // Varje lyckad kombination ska bara sparas en gång
+        Assert.Equal(6, fixture.RawRepository.SavedResponses.Count);
+        Assert.Equal(6, fixture.ForecastRepository.SavedSnapshots.Count);
+
+        Assert.Equal(
+            6,
+            fixture.ForecastRepository.SavedSnapshots
+                .Select(snapshot => (
+                    snapshot.SourceKey,
+                    snapshot.RequestedCoordinate.Latitude,
+                    snapshot.RequestedCoordinate.Longitude))
+                .Distinct()
+                .Count());
+    }
+
+    [Fact]
+    public async Task RunAsync_Http503Twice_StopsAfterSecondAttempt()
+    {
+        using var fixture = new JobFixture(
+            true,
+            true,
+            CreateMalmo());
+
+        fixture.DwdApiClient.FailingLatitude = 55.6050;
+        fixture.DwdApiClient.FailureStatusCode =
+            HttpStatusCode.ServiceUnavailable;
+        fixture.DwdApiClient.FailuresBeforeSuccess = 2;
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(2, result.Succeeded);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(0, result.Skipped);
+
+        Assert.Equal(2, fixture.DwdApiClient.RequestedLatitudes.Count);
+        Assert.Single(fixture.RetryDelays);
+
+        Assert.Equal(2, fixture.RawRepository.SavedResponses.Count);
+        Assert.Equal(2, fixture.ForecastRepository.SavedSnapshots.Count);
+
+        Assert.DoesNotContain(
+            fixture.ForecastRepository.SavedSnapshots,
+            snapshot => snapshot.SourceKey == "dwd-icon");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    public async Task RunAsync_OtherHttpErrors_AreNotRetried(
+        HttpStatusCode statusCode)
+    {
+        using var fixture = new JobFixture(CreateMalmo());
+
+        fixture.ApiClient.FailingLatitude = 55.6050;
+        fixture.ApiClient.FailureStatusCode = statusCode;
+        fixture.ApiClient.FailuresBeforeSuccess = 1;
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(0, result.Succeeded);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(0, result.Skipped);
+
+        Assert.Single(fixture.ApiClient.RequestedLatitudes);
+        Assert.Empty(fixture.RetryDelays);
+        Assert.Empty(fixture.RawRepository.SavedResponses);
+        Assert.Empty(fixture.ForecastRepository.SavedSnapshots);
+    }
+
+    [Fact]
+    public async Task RunAsync_AfterRetryTime_RetriesWithoutWaiting()
+    {
+        using var fixture = new JobFixture(
+            TestTime.AddMinutes(10).ToUniversalTime(),
+            false,
+            false,
+            CreateMalmo());
+
+        fixture.ApiClient.FailingLatitude = 55.6050;
+        fixture.ApiClient.FailureStatusCode =
+            HttpStatusCode.ServiceUnavailable;
+        fixture.ApiClient.FailuresBeforeSuccess = 1;
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(1, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+
+        Assert.Equal(2, fixture.ApiClient.RequestedLatitudes.Count);
+        Assert.Empty(fixture.RetryDelays);
+        Assert.Single(fixture.ForecastRepository.SavedSnapshots);
+    }
+
+    [Fact]
+    public async Task RunAsync_NoHttp503_DoesNotWaitForRetry()
+    {
+        using var fixture = new JobFixture(
+            true,
+            true,
+            CreateMalmo(),
+            CreateHelsingborg());
+
+        var result = await fixture.Job.RunAsync();
+
+        Assert.Equal(6, result.Succeeded);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(0, result.Skipped);
+
+        Assert.Empty(fixture.RetryDelays);
+        Assert.Equal(6, fixture.ForecastRepository.SavedSnapshots.Count);
+    }
+
     private static RawWeatherApiResponse CreateCachedMetResponse(
         DateTimeOffset expiresAtUtc,
         DateTimeOffset? lastModifiedAtUtc = null)
@@ -503,31 +712,75 @@ public class CollectForecastsJobTests
         private readonly ServiceProvider _provider;
 
         public JobFixture(params WeatherLocationOptions[] locations)
-            : this(null, false, locations)
+            : this(
+                null,
+                false,
+                false,
+                TestTime.ToUniversalTime(),
+                locations)
         {
         }
 
         public JobFixture(
             bool includeMetNorway,
             params WeatherLocationOptions[] locations)
-            : this(null, includeMetNorway, locations)
+            : this(
+                null,
+                includeMetNorway,
+                false,
+                TestTime.ToUniversalTime(),
+                locations)
+        {
+        }
+
+        public JobFixture(
+            bool includeMetNorway,
+            bool includeDwdIcon,
+            params WeatherLocationOptions[] locations)
+            : this(
+                null,
+                includeMetNorway,
+                includeDwdIcon,
+                TestTime.ToUniversalTime(),
+                locations)
+        {
+        }
+
+        public JobFixture(
+            DateTimeOffset nowUtc,
+            bool includeMetNorway,
+            bool includeDwdIcon,
+            params WeatherLocationOptions[] locations)
+            : this(
+                null,
+                includeMetNorway,
+                includeDwdIcon,
+                nowUtc,
+                locations)
         {
         }
 
         public JobFixture(
             MetNorwayForecastClient metClient,
             params WeatherLocationOptions[] locations)
-            : this(metClient, true, locations)
+            : this(
+                metClient,
+                true,
+                false,
+                TestTime.ToUniversalTime(),
+                locations)
         {
         }
 
         private JobFixture(
             MetNorwayForecastClient? metClient,
             bool includeMetNorway,
+            bool includeDwdIcon,
+            DateTimeOffset nowUtc,
             WeatherLocationOptions[] locations)
         {
             var timeProvider = new FixedTimeProvider(
-                TestTime.ToUniversalTime());
+                nowUtc.ToUniversalTime());
 
             ApiClient = new FakeApiClient(
                 timeProvider,
@@ -536,6 +789,10 @@ public class CollectForecastsJobTests
             MetApiClient = new FakeApiClient(
                 timeProvider,
                 "met-norway");
+
+            DwdApiClient = new FakeApiClient(
+                timeProvider,
+                "dwd-icon");
 
             RawRepository = new FakeRawRepository();
             ForecastRepository = new FakeForecastRepository();
@@ -562,9 +819,30 @@ public class CollectForecastsJobTests
                     new FakeMapper("met-norway"));
             }
 
+            if (includeDwdIcon)
+            {
+                services.AddSingleton<IForecastApiClient>(DwdApiClient);
+
+                services.AddSingleton<IForecastSnapshotMapper>(
+                    new FakeMapper("dwd-icon"));
+            }
+
             services.AddScoped<CollectForecastsService>();
 
             _provider = services.BuildServiceProvider();
+
+            var configuration = new ConfigurationManager();
+            configuration["WeatherDataCollection:ForecastTime"] = "06:30";
+
+            // Simulerar fördröjningen utan att testerna väntar fem minuter
+            Task DelayAsync(
+                TimeSpan delay,
+                CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                RetryDelays.Add(delay);
+                return Task.CompletedTask;
+            }
 
             Job = new CollectForecastsJob(
                 _provider.GetRequiredService<IServiceScopeFactory>(),
@@ -572,7 +850,9 @@ public class CollectForecastsJobTests
                 timeProvider,
                 TimeZoneInfo.FindSystemTimeZoneById(
                     "Europe/Stockholm"),
-                NullLogger<CollectForecastsJob>.Instance);
+                NullLogger<CollectForecastsJob>.Instance,
+                configuration,
+                DelayAsync);
         }
 
         public CollectForecastsJob Job { get; }
@@ -581,9 +861,13 @@ public class CollectForecastsJobTests
 
         public FakeApiClient MetApiClient { get; }
 
+        public FakeApiClient DwdApiClient { get; }
+
         public FakeRawRepository RawRepository { get; }
 
         public FakeForecastRepository ForecastRepository { get; }
+
+        public List<TimeSpan> RetryDelays { get; } = [];
 
         public void Dispose()
         {
@@ -606,6 +890,10 @@ public class CollectForecastsJobTests
 
         public double? FailingLatitude { get; set; }
 
+        public HttpStatusCode? FailureStatusCode { get; set; }
+
+        public int FailuresBeforeSuccess { get; set; } = int.MaxValue;
+
         public List<double> RequestedLatitudes { get; } = [];
 
         public Task<ForecastApiResult> GetForecastAsync(
@@ -617,10 +905,15 @@ public class CollectForecastsJobTests
 
             RequestedLatitudes.Add(latitude);
 
-            if (FailingLatitude == latitude)
+            if (FailingLatitude == latitude &&
+                FailuresBeforeSuccess > 0)
             {
+                FailuresBeforeSuccess--;
+
                 throw new HttpRequestException(
-                    "Simulated API failure.");
+                    "Simulated API failure.",
+                    null,
+                    FailureStatusCode);
             }
 
             return Task.FromResult(new ForecastApiResult(
