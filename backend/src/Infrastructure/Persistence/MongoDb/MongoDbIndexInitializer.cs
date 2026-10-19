@@ -3,7 +3,7 @@ using MongoDB.Driver;
 
 namespace Clarus.Infrastructure.Persistence.MongoDb;
 
-// Skapar index för rådata och strukturerade prognossnapshots
+// Skapar index för rådata, prognossnapshots och observationer
 public class MongoDbIndexInitializer
 {
     private readonly IMongoCollection<RawWeatherApiResponseDocument>
@@ -11,6 +11,9 @@ public class MongoDbIndexInitializer
 
     private readonly IMongoCollection<ForecastSnapshotDocument>
         _forecastSnapshots;
+
+    private readonly IMongoCollection<WeatherObservationDocument>
+        _weatherObservations;
 
     public MongoDbIndexInitializer(ClarusMongoDatabase database)
     {
@@ -23,6 +26,10 @@ public class MongoDbIndexInitializer
         _forecastSnapshots =
             database.GetCollection<ForecastSnapshotDocument>(
                 ForecastSnapshotDocument.CollectionName);
+
+        _weatherObservations =
+            database.GetCollection<WeatherObservationDocument>(
+                WeatherObservationDocument.CollectionName);
     }
 
     // Skapar index för effektiva sökningar och bevarad dataintegritet
@@ -32,6 +39,8 @@ public class MongoDbIndexInitializer
         await CreateRawResponseIndexesAsync(cancellationToken);
 
         await CreateForecastSnapshotIndexesAsync(cancellationToken);
+
+        await CreateObservationIndexesAsync(cancellationToken);
     }
 
     // Behåller indexet för den befintliga rådatalagringen
@@ -89,6 +98,28 @@ public class MongoDbIndexInitializer
 
         await _forecastSnapshots.Indexes.CreateManyAsync(
             [historyIndex, rawResponseIndex],
+            cancellationToken: cancellationToken);
+    }
+
+    // Förhindrar dubbla mätvärden för samma station, parameter och tid
+    private async Task CreateObservationIndexesAsync(
+        CancellationToken cancellationToken)
+    {
+        var indexKeys = Builders<WeatherObservationDocument>.IndexKeys
+            .Ascending(x => x.StationId)
+            .Ascending(x => x.ParameterId)
+            .Ascending(x => x.ObservedAtUtc);
+
+        var index = new CreateIndexModel<WeatherObservationDocument>(
+            indexKeys,
+            new CreateIndexOptions
+            {
+                Name = "ux_station_parameter_observedAtUtc",
+                Unique = true
+            });
+
+        await _weatherObservations.Indexes.CreateOneAsync(
+            index,
             cancellationToken: cancellationToken);
     }
 }
