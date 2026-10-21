@@ -1,4 +1,3 @@
-
 using Clarus.Domain.Forecasts;
 using Clarus.Domain.Locations;
 using Clarus.Infrastructure.Persistence.MongoDb;
@@ -9,7 +8,7 @@ using MongoDB.Driver;
 
 namespace Clarus.IntegrationTests.PersistenceTests;
 
-// Verifierar prognossnapshots mot den riktiga MongoDB-databasen
+// Verifierar prognossnapshots mot den separata testdatabasen
 public class MongoForecastRepositoryTests
 {
     private const double MalmoLatitude = 55.6050;
@@ -270,17 +269,6 @@ public class MongoForecastRepositoryTests
             .AddUserSecrets<MongoForecastRepositoryTests>()
             .Build();
 
-        var options = new MongoDbOptions
-        {
-            ConnectionString = configuration["MongoDb:ConnectionString"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB connection string is missing from User Secrets."),
-
-            DatabaseName = configuration["MongoDb:DatabaseName"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB database name is missing from User Secrets.")
-        };
-
-        return new ClarusMongoDatabase(options);
+        return MongoDbTestDatabaseFactory.CreateDatabase(configuration);
     }
 }

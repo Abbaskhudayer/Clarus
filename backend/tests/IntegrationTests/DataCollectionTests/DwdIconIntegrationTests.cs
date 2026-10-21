@@ -331,17 +331,6 @@ public class DwdIconIntegrationTests
     private static ClarusMongoDatabase CreateDatabase(
         IConfiguration configuration)
     {
-        var options = new MongoDbOptions
-        {
-            ConnectionString = configuration["MongoDb:ConnectionString"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB connection string is missing from integration test User Secrets."),
-
-            DatabaseName = configuration["MongoDb:DatabaseName"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB database name is missing from integration test User Secrets.")
-        };
-
-        return new ClarusMongoDatabase(options);
+        return MongoDbTestDatabaseFactory.CreateDatabase(configuration);
     }
 }
