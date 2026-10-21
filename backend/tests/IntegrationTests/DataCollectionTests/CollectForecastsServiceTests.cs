@@ -29,18 +29,8 @@ public class CollectForecastsServiceTests
             .AddUserSecrets<CollectForecastsServiceTests>()
             .Build();
 
-        var options = new MongoDbOptions
-        {
-            ConnectionString = configuration["MongoDb:ConnectionString"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB connection string is missing from User Secrets."),
-
-            DatabaseName = configuration["MongoDb:DatabaseName"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB database name is missing from User Secrets.")
-        };
-
-        var database = new ClarusMongoDatabase(options);
+        var database = MongoDbTestDatabaseFactory.CreateDatabase(
+            configuration);
 
         var rawRepository =
             new MongoRawWeatherApiResponseRepository(database);
@@ -113,9 +103,8 @@ public class CollectForecastsServiceTests
                     .Duration() < TimeSpan.FromMilliseconds(1));
 
             // Hämtar snapshotet via kopplingen till råsvaret
-            var snapshot =
-                await forecastRepository.GetByRawResponseIdAsync(
-                    result.Id);
+            var snapshot = await forecastRepository.GetByRawResponseIdAsync(
+                result.Id);
 
             Assert.NotNull(snapshot);
             Assert.NotEqual(Guid.Empty, snapshot.Id);
@@ -198,8 +187,7 @@ public class CollectForecastsServiceTests
 
             // Snapshotet ska omfatta minst sju prognosdygn
             var forecastSpan =
-                snapshot.Values[^1].ValidAtUtc -
-                snapshot.Values[0].ValidAtUtc;
+                snapshot.Values[^1].ValidAtUtc - snapshot.Values[0].ValidAtUtc;
 
             Assert.True(
                 forecastSpan >= TimeSpan.FromDays(7),

@@ -53,6 +53,7 @@ public class MetNorwayIntegrationTests
         Assert.Equal(latitude, apiResult.RequestedLatitude);
         Assert.Equal(longitude, apiResult.RequestedLongitude);
         Assert.Equal("https", apiResult.RequestUri.Scheme);
+
         Assert.Contains(
             userAgent,
             httpClient.DefaultRequestHeaders.UserAgent.ToString());
@@ -247,7 +248,7 @@ public class MetNorwayIntegrationTests
         }
         finally
         {
-            // Tar bort enbart dokumenten som skapades av testet
+            // Raderar enbart dokumenten som skapades av testet
             if (savedRawId is Guid rawId)
             {
                 await snapshotCollection.DeleteManyAsync(
@@ -354,17 +355,6 @@ public class MetNorwayIntegrationTests
     private static ClarusMongoDatabase CreateDatabase(
         IConfiguration configuration)
     {
-        var options = new MongoDbOptions
-        {
-            ConnectionString = configuration["MongoDb:ConnectionString"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB connection string is missing from integration test User Secrets."),
-
-            DatabaseName = configuration["MongoDb:DatabaseName"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB database name is missing from integration test User Secrets.")
-        };
-
-        return new ClarusMongoDatabase(options);
+        return MongoDbTestDatabaseFactory.CreateDatabase(configuration);
     }
 }

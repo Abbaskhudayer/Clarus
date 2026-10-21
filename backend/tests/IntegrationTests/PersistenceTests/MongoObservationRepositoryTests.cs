@@ -6,10 +6,9 @@ using Clarus.Infrastructure.Persistence.MongoDb.Repositories;
 using Microsoft.Extensions.Configuration;
 using MongoDB.Driver;
 
-
 namespace Clarus.IntegrationTests.PersistenceTests;
 
-// Verifierar observationslagring mot den riktiga MongoDB-databasen
+// Verifierar observationslagring mot den separata testdatabasen
 public class MongoObservationRepositoryTests
 {
     private static readonly DateTimeOffset ObservedAtUtc =
@@ -26,7 +25,7 @@ public class MongoObservationRepositoryTests
 
         await new MongoDbIndexInitializer(database).InitializeAsync();
 
-        // Ett unikt test-ID skyddar den riktiga observationshistoriken
+        // Ett unikt test-ID håller testobservationerna åtskilda
         var stationId = $"integration-test-{Guid.NewGuid():N}";
 
         var collection =
@@ -248,17 +247,6 @@ public class MongoObservationRepositoryTests
             .AddUserSecrets<MongoObservationRepositoryTests>()
             .Build();
 
-        var options = new MongoDbOptions
-        {
-            ConnectionString = configuration["MongoDb:ConnectionString"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB connection string is missing from User Secrets."),
-
-            DatabaseName = configuration["MongoDb:DatabaseName"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB database name is missing from User Secrets.")
-        };
-
-        return new ClarusMongoDatabase(options);
+        return MongoDbTestDatabaseFactory.CreateDatabase(configuration);
     }
 }

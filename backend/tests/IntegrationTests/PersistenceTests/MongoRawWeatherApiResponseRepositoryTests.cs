@@ -7,7 +7,7 @@ using MongoDB.Driver;
 
 namespace Clarus.IntegrationTests.PersistenceTests;
 
-// Verifierar rådatans hela lagringsflöde mot den riktiga MongoDB Atlas-databasen
+// Verifierar rådatans hela lagringsflöde mot den separata testdatabasen
 public class MongoRawWeatherApiResponseRepositoryTests
 {
     private const double MalmoLatitude = 55.6050;
@@ -20,24 +20,15 @@ public class MongoRawWeatherApiResponseRepositoryTests
             .AddUserSecrets<MongoRawWeatherApiResponseRepositoryTests>()
             .Build();
 
-        var options = new MongoDbOptions
-        {
-            ConnectionString = configuration["MongoDb:ConnectionString"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB connection string is missing from User Secrets."),
+        var database = MongoDbTestDatabaseFactory.CreateDatabase(
+            configuration);
 
-            DatabaseName = configuration["MongoDb:DatabaseName"]
-                ?? throw new InvalidOperationException(
-                    "MongoDB database name is missing from User Secrets.")
-        };
-
-        var database = new ClarusMongoDatabase(options);
         var repository = new MongoRawWeatherApiResponseRepository(database);
         var indexInitializer = new MongoDbIndexInitializer(database);
 
         await indexInitializer.InitializeAsync();
 
-        // Unik källnyckel gör att testkörningar inte blandas med riktig insamlad data
+        // Unik källnyckel håller testkörningarnas dokument åtskilda
         var sourceKey = $"integration-test-{Guid.NewGuid():N}";
 
         var firstRetrievedAtUtc =
@@ -71,8 +62,7 @@ public class MongoRawWeatherApiResponseRepositoryTests
             await repository.SaveAsync(firstResponse);
             await repository.SaveAsync(secondResponse);
 
-            var savedById =
-                await repository.GetByIdAsync(firstResponse.Id);
+            var savedById = await repository.GetByIdAsync(firstResponse.Id);
 
             Assert.NotNull(savedById);
             Assert.Equal(firstResponse.Id, savedById.Id);
@@ -111,7 +101,7 @@ public class MongoRawWeatherApiResponseRepositoryTests
         }
         finally
         {
-            // Tar bort testdata så att Atlas endast behåller riktig insamlad data
+            // Rensar testdokumenten efter körningen
             await collection.DeleteManyAsync(
                 document => document.SourceKey == sourceKey);
         }
