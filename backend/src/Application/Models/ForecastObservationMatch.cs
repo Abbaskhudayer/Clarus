@@ -2,10 +2,10 @@ namespace Clarus.Application.Models;
 
 public class ForecastObservationMatch
 {
-    // Representerar en matchning mellan ett prognosvärde och en observation
+    // Representerar en matchning mellan ett prognosvärde och en eller flera observationer
     public ForecastObservationMatch(
         Guid forecastSnapshotId,
-        Guid observationId,
+        IReadOnlyList<Guid> observationIds,
         string sourceKey,
         string locationName,
         string stationId,
@@ -17,8 +17,19 @@ public class ForecastObservationMatch
         double forecastValue,
         double observedValue)
     {
+        ArgumentNullException.ThrowIfNull(observationIds);
+    
+        if (observationIds.Count == 0 ||
+            observationIds.Any(id => id == Guid.Empty) ||
+            observationIds.Distinct().Count() != observationIds.Count)
+        {
+            throw new ArgumentException(
+                "At least one unique observation ID is required.",
+                nameof(observationIds));
+        }
+
         ForecastSnapshotId = forecastSnapshotId;
-        ObservationId = observationId;
+        ObservationIds = Array.AsReadOnly(observationIds.ToArray());
         SourceKey = sourceKey;
         LocationName = locationName;
         StationId = stationId;
@@ -32,7 +43,7 @@ public class ForecastObservationMatch
     }
 
     public Guid ForecastSnapshotId { get; init; }
-    public Guid ObservationId { get; init; }
+    public IReadOnlyList<Guid> ObservationIds { get; init; }
     public string SourceKey { get; init; }
     public string LocationName { get; init; }
     public string StationId { get; init; }
