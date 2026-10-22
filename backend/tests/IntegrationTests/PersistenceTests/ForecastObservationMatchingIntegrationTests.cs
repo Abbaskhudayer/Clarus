@@ -67,10 +67,19 @@ public class ForecastObservationMatchingIntegrationTests
 
         Assert.NotEmpty(matches);
 
-        // Alla tre källor måste dela samma observation
+        foreach (var parameterId in new[] { 1, 4, 7 })
+        {
+            Assert.Contains(
+                matches,
+                match => match.ParameterId == parameterId);
+        }
+
+        // Alla tre källor måste dela samma observationer och jämförelseperiod
         foreach (var group in matches.GroupBy(match => new
         {
-            match.ObservationId,
+            match.ParameterId,
+            match.IntervalStartUtc,
+            match.ObservedAtUtc,
             match.ForecastHorizonDays
         }))
         {
@@ -81,16 +90,35 @@ public class ForecastObservationMatchingIntegrationTests
                 .OrderBy(source => source, StringComparer.Ordinal)
                 .ToArray();
 
-            Assert.Equal(SourceKeys.OrderBy(
-                source => source,
-                StringComparer.Ordinal), sources);
+            Assert.Equal(
+                SourceKeys.OrderBy(
+                    source => source,
+                    StringComparer.Ordinal),
+                sources);
+
+            var firstMatch = group.First();
+
+            Assert.All(group, match =>
+            {
+                Assert.Equal(
+                    firstMatch.ObservationIds,
+                    match.ObservationIds);
+
+                Assert.Equal(
+                    firstMatch.ObservedValue,
+                    match.ObservedValue);
+            });
         }
 
         var observationsById =
             new Dictionary<Guid, WeatherObservation>();
 
-        var firstObservedAt = matches.Min(match => match.ObservedAtUtc);
-        var lastObservedAt = matches.Max(match => match.ObservedAtUtc);
+        // Inkluderar första observationstimmen i längre nederbördsperioder
+        var firstObservedAt = matches.Min(
+            match => match.IntervalStartUtc ?? match.ObservedAtUtc);
+
+        var lastObservedAt = matches.Max(
+            match => match.ObservedAtUtc);
 
         foreach (var parameterId in new[] { 1, 4, 7 })
         {
@@ -134,65 +162,110 @@ public class ForecastObservationMatchingIntegrationTests
         // Kontrollerar matchade värden mot dokumenten i databasen
         foreach (var match in matches)
         {
-            var observation = observationsById[match.ObservationId];
-            var snapshot = snapshotsById[match.ForecastSnapshotId];
-
-            var forecast = Assert.Single(
-                snapshot.Values,
-                value => value.ValidAtUtc == match.ObservedAtUtc);
-
+            Assert.Equal(locationName, match.LocationName);
             Assert.Equal(stationId, match.StationId);
-            Assert.Equal(observation.ParameterId, match.ParameterId);
-            Assert.Equal(observation.Value, match.ObservedValue);
-            Assert.Equal(observation.ObservedAtUtc, match.ObservedAtUtc);
+
+            Assert.NotEmpty(match.ObservationIds);
+
+            Assert.Equal(
+                match.ObservationIds.Count,
+                match.ObservationIds.Distinct().Count());
+
+            Assert.True(
+                snapshotsById.TryGetValue(
+                    match.ForecastSnapshotId,
+                    out var snapshot));
+
+            Assert.NotNull(snapshot);
+
+            var matchedObservations = match.ObservationIds
+                .Select(id =>
+                {
+                    Assert.True(
+                        observationsById.TryGetValue(
+                            id,
+                            out var observation));
+
+                    Assert.NotNull(observation);
+
+                    return observation;
+                })
+                .ToArray();
+
+            Assert.All(matchedObservations, observation =>
+            {
+                Assert.Equal(stationId, observation.StationId);
+                Assert.Equal(match.ParameterId, observation.ParameterId);
+                Assert.Equal(
+                    "G",
+                    observation.Quality,
+                    ignoreCase: true);
+            });
+
             Assert.Equal(snapshot.SourceKey, match.SourceKey);
+
             Assert.Equal(
                 snapshot.RetrievedAtUtc,
                 match.ForecastRetrievedAtUtc);
 
             Assert.InRange(match.ForecastHorizonDays, 1, 7);
+
+            var periodStart =
+                match.IntervalStartUtc ?? match.ObservedAtUtc;
+
             Assert.True(
-                match.ForecastRetrievedAtUtc < match.ObservedAtUtc);
+                match.ForecastRetrievedAtUtc < periodStart);
 
             var forecastDate = DateOnly.FromDateTime(
                 TimeZoneInfo.ConvertTime(
                     snapshot.RetrievedAtUtc,
                     timeZone).Date);
 
-            var observationDate = DateOnly.FromDateTime(
+            var periodDate = DateOnly.FromDateTime(
                 TimeZoneInfo.ConvertTime(
-                    observation.ObservedAtUtc,
+                    periodStart,
                     timeZone).Date);
 
+            // Periodens svenska startdatum avgör prognoshorisonten
             Assert.Equal(
-                observationDate.DayNumber - forecastDate.DayNumber,
+                periodDate.DayNumber - forecastDate.DayNumber,
                 match.ForecastHorizonDays);
-
-            double? expectedValue = match.ParameterId switch
-            {
-                1 => forecast.TemperatureCelsius,
-                4 => forecast.WindSpeedMetersPerSecond,
-                7 => forecast.PrecipitationMillimeters,
-                _ => null
-            };
-
-            Assert.NotNull(expectedValue);
-            Assert.Equal(expectedValue.Value, match.ForecastValue);
 
             if (match.ParameterId == 7)
             {
-                Assert.Equal(
-                    observation.IntervalStartUtc,
-                    match.IntervalStartUtc);
+                VerifyPrecipitationMatch(
+                    match,
+                    snapshot,
+                    matchedObservations);
+            }
+            else
+            {
+                VerifyHourlyMatch(
+                    match,
+                    snapshot,
+                    matchedObservations);
+            }
+        }
 
-                Assert.Equal(
-                    observation.IntervalStartUtc,
-                    forecast.PrecipitationIntervalStartUtc);
+        // Samma nederbördsperiod får inte räknas flera gånger
+        foreach (var horizonGroup in matches
+            .Where(match => match.ParameterId == 7)
+            .GroupBy(match => match.ForecastHorizonDays))
+        {
+            var periods = horizonGroup
+                .Select(match => new
+                {
+                    Start = match.IntervalStartUtc!.Value,
+                    End = match.ObservedAtUtc
+                })
+                .Distinct()
+                .OrderBy(period => period.Start)
+                .ToArray();
 
-                Assert.Equal(
-                    TimeSpan.FromHours(1),
-                    observation.ObservedAtUtc -
-                    observation.IntervalStartUtc!.Value);
+            for (var i = 1; i < periods.Length; i++)
+            {
+                Assert.True(
+                    periods[i - 1].End <= periods[i].Start);
             }
         }
 
@@ -203,10 +276,145 @@ public class ForecastObservationMatchingIntegrationTests
             .GroupBy(match => match.ParameterId)
             .OrderBy(group => group.Key))
         {
+            var periodCount = parameterGroup.Count() /
+                SourceKeys.Length;
+
             _output.WriteLine(
                 $"Parameter {parameterGroup.Key}: " +
-                $"{parameterGroup.Count()} matchningar.");
+                $"{periodCount} gemensamma jämförelser " +
+                $"({parameterGroup.Count()} källmatchningar).");
+
+            foreach (var horizonGroup in parameterGroup
+                .GroupBy(match => match.ForecastHorizonDays)
+                .OrderBy(group => group.Key))
+            {
+                var count = horizonGroup.Count() /
+                    SourceKeys.Length;
+
+                _output.WriteLine(
+                    $"  Prognosdag {horizonGroup.Key}: " +
+                    $"{count} gemensamma jämförelser.");
+            }
         }
+    }
+
+    // Kontrollerar temperatur och vind mot en enskild observation
+    private static void VerifyHourlyMatch(
+        Clarus.Application.Models.ForecastObservationMatch match,
+        ForecastSnapshot snapshot,
+        IReadOnlyList<WeatherObservation> observations)
+    {
+        Assert.Null(match.IntervalStartUtc);
+
+        var observation = Assert.Single(observations);
+
+        Assert.Equal(
+            observation.ObservedAtUtc,
+            match.ObservedAtUtc);
+
+        Assert.Equal(
+            observation.Value,
+            match.ObservedValue);
+
+        var forecast = Assert.Single(
+            snapshot.Values,
+            value => value.ValidAtUtc == match.ObservedAtUtc);
+
+        double? expectedValue = match.ParameterId switch
+        {
+            1 => forecast.TemperatureCelsius,
+            4 => forecast.WindSpeedMetersPerSecond,
+            _ => null
+        };
+
+        Assert.NotNull(expectedValue);
+
+        Assert.Equal(
+            expectedValue.Value,
+            match.ForecastValue);
+    }
+
+    // Kontrollerar varje observationstimme och prognosintervall
+    private static void VerifyPrecipitationMatch(
+        Clarus.Application.Models.ForecastObservationMatch match,
+        ForecastSnapshot snapshot,
+        IReadOnlyList<WeatherObservation> observations)
+    {
+        Assert.NotNull(match.IntervalStartUtc);
+
+        var periodStart = match.IntervalStartUtc.Value;
+        var periodEnd = match.ObservedAtUtc;
+
+        Assert.True(periodStart < periodEnd);
+
+        var orderedObservations = observations
+            .OrderBy(observation => observation.IntervalStartUtc)
+            .ToArray();
+
+        var nextObservationStart = periodStart;
+        var observedSum = 0.0;
+
+        foreach (var observation in orderedObservations)
+        {
+            Assert.Equal(
+                nextObservationStart,
+                observation.IntervalStartUtc);
+
+            Assert.Equal(
+                nextObservationStart.AddHours(1),
+                observation.ObservedAtUtc);
+
+            observedSum += observation.Value;
+            nextObservationStart = observation.ObservedAtUtc;
+        }
+
+        // Observationerna måste täcka exakt hela perioden
+        Assert.Equal(periodEnd, nextObservationStart);
+
+        Assert.Equal(
+            orderedObservations.Select(observation => observation.Id),
+            match.ObservationIds);
+
+        Assert.Equal(
+            observedSum,
+            match.ObservedValue,
+            8);
+
+        var forecastIntervals = snapshot.Values
+            .Where(value =>
+                value.PrecipitationIntervalStartUtc.HasValue &&
+                value.PrecipitationMillimeters.HasValue &&
+                value.PrecipitationIntervalStartUtc.Value < periodEnd &&
+                value.ValidAtUtc > periodStart)
+            .OrderBy(value => value.PrecipitationIntervalStartUtc)
+            .ToArray();
+
+        Assert.NotEmpty(forecastIntervals);
+
+        var nextForecastStart = periodStart;
+        var forecastSum = 0.0;
+
+        foreach (var interval in forecastIntervals)
+        {
+            Assert.Equal(
+                nextForecastStart,
+                interval.PrecipitationIntervalStartUtc);
+
+            Assert.True(interval.ValidAtUtc <= periodEnd);
+
+            forecastSum +=
+                interval.PrecipitationMillimeters!.Value;
+
+            nextForecastStart = interval.ValidAtUtc;
+        }
+
+        // Prognosen måste täcka exakt samma period som observationerna
+        Assert.Equal(periodEnd, nextForecastStart);
+
+        Assert.Equal(
+            forecastSum,
+            match.ForecastValue,
+            8);
     }
 
     // Ansluter med projektets befintliga User Secrets
