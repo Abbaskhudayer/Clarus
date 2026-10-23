@@ -701,6 +701,94 @@ public class ForecastObservationMatchingServiceTests
         Assert.Empty(matches);
     }
 
+    [Fact]
+    public async Task GetMatchesAsync_OverlappingPeriodsAcrossDays_DoesNotReuseObservationHours()
+    {
+        var (service, forecasts, observations) = CreateContext();
+
+        var firstStart =
+            DateTimeOffset.Parse("2026-10-20T23:00:00+02:00");
+
+        var firstEnd = firstStart.AddHours(6);
+        var secondStart = firstStart.AddHours(3);
+        var secondEnd = secondStart.AddHours(6);
+        var thirdEnd = secondEnd.AddHours(2);
+
+        var firstRetrievedAt =
+            DateTimeOffset.Parse("2026-10-19T06:30:00+02:00");
+
+        var secondRetrievedAt =
+            DateTimeOffset.Parse("2026-10-20T06:30:00+02:00");
+
+        foreach (var sourceKey in SourceKeys)
+        {
+            forecasts.Items.Add(CreatePrecipitationSnapshot(
+                sourceKey,
+                firstRetrievedAt,
+                (firstStart, firstEnd, 1.5)));
+
+            forecasts.Items.Add(CreatePrecipitationSnapshot(
+                sourceKey,
+                secondRetrievedAt,
+                (secondStart, secondEnd, 1.5),
+                (secondEnd, thirdEnd, 0.5)));
+        }
+
+        AddPrecipitationObservations(
+            observations,
+            firstStart,
+            11);
+
+        var matches = await service.GetMatchesAsync(
+            LocationName,
+            StationId,
+            Latitude,
+            Longitude,
+            new DateOnly(2026, 10, 21));
+
+        var precipitationMatches = matches
+            .Where(match =>
+                match.ParameterId == 7 &&
+                match.ForecastHorizonDays == 1)
+            .ToArray();
+
+        Assert.Equal(6, precipitationMatches.Length);
+
+        foreach (var sourceKey in SourceKeys)
+        {
+            var sourceMatches = precipitationMatches
+                .Where(match => match.SourceKey == sourceKey)
+                .OrderBy(match => match.IntervalStartUtc)
+                .ToArray();
+
+            Assert.Equal(2, sourceMatches.Length);
+
+            Assert.Equal(
+                firstStart,
+                sourceMatches[0].IntervalStartUtc);
+
+            Assert.Equal(
+                firstEnd,
+                sourceMatches[0].ObservedAtUtc);
+
+            Assert.Equal(
+                secondEnd,
+                sourceMatches[1].IntervalStartUtc);
+
+            Assert.Equal(
+                thirdEnd,
+                sourceMatches[1].ObservedAtUtc);
+
+            Assert.Empty(
+                sourceMatches[0].ObservationIds.Intersect(
+                    sourceMatches[1].ObservationIds));
+        }
+
+        Assert.DoesNotContain(precipitationMatches, match =>
+            match.IntervalStartUtc == secondStart &&
+            match.ObservedAtUtc == secondEnd);
+    }
+
     private static (
         ForecastObservationMatchingService Service,
         FakeForecastRepository Forecasts,
