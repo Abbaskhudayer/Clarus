@@ -160,7 +160,7 @@ public class ForecastObservationMatchingService
             .ToArray();
     }
 
-    // Behåller den timvisa matchningen för temperatur och vind
+    // Matchar temperatur och vind per observationstimme
     private void AddHourlyMatches(
         List<ForecastObservationMatch> matches,
         Dictionary<(string SourceKey, DateOnly Date), ForecastSnapshot> snapshotsByDate,
@@ -257,6 +257,9 @@ public class ForecastObservationMatchingService
         DateTimeOffset observationEndUtc,
         CancellationToken cancellationToken)
     {
+        var usedObservationIdsByHorizon = Enumerable.Range(1, MaxForecastHorizonDays)
+            .ToDictionary(horizon => horizon, _ => new HashSet<Guid>());
+
         var approvedHours = observations
             .Where(observation =>
                 IsApproved(observation) &&
@@ -359,6 +362,13 @@ public class ForecastObservationMatchingService
                         continue;
                     }
 
+                    // Hoppar över perioder med redan använda observationstimmar
+                    if (observationIds.Any(
+                        id => usedObservationIdsByHorizon[horizon].Contains(id)))
+                    {
+                        continue;
+                    }
+
                     var forecastValues = new double[snapshots.Count];
                     var allSourcesValid = true;
 
@@ -402,6 +412,8 @@ public class ForecastObservationMatchingService
                             forecastValues[sourceIndex],
                             observedValue));
                     }
+
+                    usedObservationIdsByHorizon[horizon].UnionWith(observationIds);
                 }
             }
         }
