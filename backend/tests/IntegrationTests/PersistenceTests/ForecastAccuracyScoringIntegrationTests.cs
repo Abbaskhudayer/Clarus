@@ -163,10 +163,48 @@ public class ForecastAccuracyScoringIntegrationTests
 
                 _output.WriteLine(
                     $"{locationName} | {sourceKey} | Dag {horizon} | " +
-                    $"Temperatur: {FormatScore(result.Temperature.AccuracyScore)} | " +
-                    $"Vind: {FormatScore(result.Wind.AccuracyScore)} | " +
-                    $"Nederbörd: {FormatScore(result.Precipitation.AccuracyScore)} | " +
-                    $"Totalbetyg: {FormatScore(result.TotalScore)}");
+                    $"Temperatur: {FormatNumber(result.Temperature.AccuracyScore)} | " +
+                    $"Vind: {FormatNumber(result.Wind.AccuracyScore)} | " +
+                    $"Nederbörd: {FormatNumber(result.Precipitation.AccuracyScore)} | " +
+                    $"Totalbetyg: {FormatNumber(result.TotalScore)}");
+
+                _output.WriteLine(
+                    $"  Antal jämförelser | " +
+                    $"Temperatur: {result.Temperature.ComparisonCount} | " +
+                    $"Vind: {result.Wind.ComparisonCount} | " +
+                    $"Nederbörd: {result.Precipitation.ComparisonCount} " +
+                    $"(observerat regn: {result.Precipitation.TruePositiveCount + result.Precipitation.FalseNegativeCount}, " +
+                    $"uppehåll: {result.Precipitation.TrueNegativeCount + result.Precipitation.FalsePositiveCount})");
+
+                _output.WriteLine(
+                    $"  MAE | " +
+                    $"Temperatur: {FormatNumber(result.Temperature.MeanAbsoluteError)} °C | " +
+                    $"Vind: {FormatNumber(result.Wind.MeanAbsoluteError)} m/s | " +
+                    $"Nederbörd: {FormatNumber(result.Precipitation.MeanAbsoluteErrorMillimeters)} mm/period");
+
+                if (result.Temperature.AccuracyScoreUnavailableReason is not null)
+                {
+                    _output.WriteLine(
+                        $"  Temperatur saknar betyg: {result.Temperature.AccuracyScoreUnavailableReason}");
+                }
+
+                if (result.Wind.AccuracyScoreUnavailableReason is not null)
+                {
+                    _output.WriteLine(
+                        $"  Vind saknar betyg: {result.Wind.AccuracyScoreUnavailableReason}");
+                }
+
+                if (result.Precipitation.AccuracyScoreUnavailableReason is not null)
+                {
+                    _output.WriteLine(
+                        $"  Nederbörd saknar betyg: {result.Precipitation.AccuracyScoreUnavailableReason}");
+                }
+
+                if (result.TotalScoreUnavailableReason is not null)
+                {
+                    _output.WriteLine(
+                        $"  Totalbetyg saknas: {result.TotalScoreUnavailableReason}");
+                }
             }
         }
     }
@@ -465,10 +503,10 @@ public class ForecastAccuracyScoringIntegrationTests
         return millimeters > RainThresholdPerHour * hours;
     }
 
-    private static string FormatScore(double? score)
+    private static string FormatNumber(double? value)
     {
-        return score.HasValue
-            ? score.Value.ToString("F2")
+        return value.HasValue
+            ? value.Value.ToString("F2")
             : "saknas";
     }
 
