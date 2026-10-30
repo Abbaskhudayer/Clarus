@@ -1,4 +1,3 @@
-
 using Clarus.Application.Evaluation;
 using Clarus.Application.Interfaces.Persistence;
 using Clarus.Infrastructure.Configuration;
@@ -137,9 +136,10 @@ builder.Services.AddSingleton<
     IObservationRepository,
     MongoObservationRepository>();
 
-// Registrerar tjänsterna för ranking och träffsäkerhet
+// Registrering av tjänster
 builder.Services.AddTransient<ForecastObservationMatchingService>();
 builder.Services.AddSingleton<ForecastAccuracyScoringService>();
+builder.Services.AddTransient<SourceRankingService>();
 
 
 builder.Services.AddSingleton<TimeProvider>(
