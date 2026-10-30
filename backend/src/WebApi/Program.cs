@@ -140,6 +140,7 @@ builder.Services.AddSingleton<
 builder.Services.AddTransient<ForecastObservationMatchingService>();
 builder.Services.AddSingleton<ForecastAccuracyScoringService>();
 builder.Services.AddTransient<SourceRankingService>();
+builder.Services.AddTransient<AccuracyHistoryService>();
 
 
 builder.Services.AddSingleton<TimeProvider>(

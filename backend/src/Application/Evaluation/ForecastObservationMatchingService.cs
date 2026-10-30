@@ -41,11 +41,38 @@ public class ForecastObservationMatchingService
     }
 
     // Hämtar och matchar de senaste 30 avslutade väderdagarna
+    public Task<IReadOnlyList<ForecastObservationMatch>> GetMatchesAsync(
+        string locationName,
+        string stationId,
+        double requestedLatitude,
+        double requestedLongitude,
+        DateOnly lastCompleteObservationDate,
+        CancellationToken cancellationToken = default)
+    {
+        if (lastCompleteObservationDate == default)
+        {
+            throw new ArgumentException(
+                "Last complete observation date is required.",
+                nameof(lastCompleteObservationDate));
+        }
+
+        return GetMatchesAsync(
+            locationName,
+            stationId,
+            requestedLatitude,
+            requestedLongitude,
+            lastCompleteObservationDate.AddDays(-(HistoryDays - 1)),
+            lastCompleteObservationDate,
+            cancellationToken);
+    }
+
+    // Hämtar och matchar väderdagar inom en vald historikperiod
     public async Task<IReadOnlyList<ForecastObservationMatch>> GetMatchesAsync(
         string locationName,
         string stationId,
         double requestedLatitude,
         double requestedLongitude,
+        DateOnly firstObservationDate,
         DateOnly lastCompleteObservationDate,
         CancellationToken cancellationToken = default)
     {
@@ -56,6 +83,13 @@ public class ForecastObservationMatchingService
                 "Location name and station ID are required.");
         }
 
+        if (firstObservationDate == default)
+        {
+            throw new ArgumentException(
+                "First observation date is required.",
+                nameof(firstObservationDate));
+        }
+
         if (lastCompleteObservationDate == default)
         {
             throw new ArgumentException(
@@ -63,12 +97,16 @@ public class ForecastObservationMatchingService
                 nameof(lastCompleteObservationDate));
         }
 
+        if (firstObservationDate > lastCompleteObservationDate)
+        {
+            throw new ArgumentException(
+                "First observation date must not be after last observation date.",
+                nameof(firstObservationDate));
+        }
+
         _ = new GeographicCoordinate(
             requestedLatitude,
             requestedLongitude);
-
-        var firstObservationDate =
-            lastCompleteObservationDate.AddDays(-(HistoryDays - 1));
 
         var observationFromUtc = ToUtc(firstObservationDate);
         var observationEndUtc =
