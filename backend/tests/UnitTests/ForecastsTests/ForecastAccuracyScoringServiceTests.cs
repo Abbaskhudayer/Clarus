@@ -75,7 +75,7 @@ public class ForecastAccuracyScoringServiceTests
             24,
             index => 10,
             (index, source, observed) =>
-                index < 12 ? observed + 1 : observed + 2));
+                index < 12 ? observed + 2 : observed + 3));
 
         // Arton vindträffar och sex missar
         matches.AddRange(CreateMatches(
@@ -97,7 +97,7 @@ public class ForecastAccuracyScoringServiceTests
         Assert.Equal(24, result.Temperature.ComparisonCount);
         Assert.Equal(12, result.Temperature.HitCount);
         AssertClose(0.5, result.Temperature.HitRate);
-        AssertClose(1.5, result.Temperature.MeanAbsoluteError);
+        AssertClose(2.5, result.Temperature.MeanAbsoluteError);
         AssertClose(5.0, result.Temperature.AccuracyScore);
 
         Assert.Equal(18, result.Wind.HitCount);

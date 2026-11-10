@@ -11,7 +11,7 @@ namespace Clarus.IntegrationTests.PersistenceTests;
 public class ForecastAccuracyScoringIntegrationTests
 {
     private const int MinimumRequiredComparisons = 24;
-    private const double TemperatureTolerance = 1.0;
+    private const double TemperatureTolerance = 2.0;
     private const double WindTolerance = 2.0;
     private const double PrecipitationTolerancePerHour = 0.5;
     private const double RainThresholdPerHour = 0.1;

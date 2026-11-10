@@ -267,7 +267,7 @@ public class SourceRankingServiceTests
         foreach (var sourceKey in SourceKeys)
         {
             var temperatureOffset =
-                sourceKey == "met-norway" ? 2.0 : 0.0;
+                sourceKey == "met-norway" ? 3.0 : 0.0;
 
             var windOffset =
                 sourceKey == "dwd-icon" ? 3.0 : 0.0;

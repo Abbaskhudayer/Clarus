@@ -8,7 +8,7 @@ public class ForecastAccuracyScoringService
     private const int HistoryDays = 30;
     private const int MaxForecastHorizonDays = 7;
     private const int MinimumRequiredComparisons = 24;
-    private const double TemperatureTolerance = 1.0;
+    private const double TemperatureTolerance = 2.0;
     private const double WindTolerance = 2.0;
     private const double PrecipitationTolerancePerHour = 0.5;
     private const double RainThresholdPerHour = 0.1;
