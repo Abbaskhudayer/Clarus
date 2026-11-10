@@ -88,7 +88,7 @@ public class AccuracyHistoryServiceTests
             forecasts,
             observations,
             new DateOnly(2026, 10, 14),
-            smhiTemperatureOffset: 2);
+            smhiTemperatureOffset: 3);
 
         AddCompleteDay(
             forecasts,
