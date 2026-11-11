@@ -1,6 +1,15 @@
+import "@fontsource/roboto/400.css";
+import "@fontsource/roboto/500.css";
+import "@fontsource/roboto/700.css";
+
+import "@fontsource/roboto-condensed/500.css";
+import "@fontsource/roboto-condensed/700.css";
+
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+
 import { ClarusApp } from "./app/ClarusApp";
+import "./shared/styles/global.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
