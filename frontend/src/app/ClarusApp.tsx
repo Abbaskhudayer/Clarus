@@ -1,4 +1,5 @@
-﻿export function ClarusApp() {
-  return null
-}
+﻿import { ClarusRouter } from "./ClarusRouter";
 
+export function ClarusApp() {
+  return <ClarusRouter />;
+}

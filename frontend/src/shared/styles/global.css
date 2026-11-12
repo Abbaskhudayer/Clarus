@@ -1,0 +1,124 @@
+:root {
+  /* Bakgrunder och ytor */
+  --color-background-page: #0b1726;
+  --color-background-sidebar: #071221;
+  --color-background-card: #122032;
+  --color-background-secondary: #192a3f;
+  --color-background-active: #1a2f46;
+
+  /* Ramar och avgränsningar */
+  --color-border-default: #2a394d;
+  --color-border-sidebar: #1b2a3c;
+
+  /* Text */
+  --color-text-primary: #eaeff5;
+  --color-text-secondary: #97a7b7;
+  --color-text-sidebar: #ced9e5;
+
+  /* Prognoskällor */
+  --color-source-smhi: #31c3b5;
+  --color-source-met: #fabb41;
+  --color-source-dwd: #f66b71;
+
+  /* Observationer */
+  --color-background-observation: #2b3f51;
+  --color-border-observation: #57768c;
+
+  /* Gemensam interaktionsfärg */
+  --color-action-primary: var(--color-source-smhi);
+
+  /* Typsnitt */
+  --font-family-body: "Roboto", system-ui, sans-serif;
+  --font-family-heading: "Roboto Condensed", "Roboto", system-ui, sans-serif;
+
+  color-scheme: dark;
+  font-family: var(--font-family-body);
+  font-synthesis: none;
+}
+
+/* Samma beräkning av elementstorlekar i hela applikationen */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+
+  background-color: var(--color-background-page);
+  color: var(--color-text-primary);
+
+  font-family: var(--font-family-body);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+/* React-roten ska kunna fylla hela fönsterhöjden */
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* Gemensam typografi */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 0;
+  font-family: var(--font-family-heading);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+p {
+  margin: 0;
+}
+
+/* Länkar och formulärkontroller */
+a {
+  color: var(--color-action-primary);
+  text-underline-offset: 0.2em;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* Tydlig fokusmarkering vid tangentbordsnavigation */
+:focus-visible {
+  outline: 2px solid var(--color-action-primary);
+  outline-offset: 3px;
+}
+
+/* Bilder och media ska inte överskrida sin container */
+img,
+video {
+  display: block;
+  max-width: 100%;
+}
+
+/* Siffror ska linjera i tabeller */
+table {
+  font-variant-numeric: tabular-nums;
+}

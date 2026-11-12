@@ -1,0 +1,117 @@
+/* Applikationens grundlayout */
+.app-layout {
+  display: grid;
+  grid-template-columns: 218px minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.app-layout__main {
+  min-width: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* Sidopanel */
+.app-sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  background-color: var(--color-background-sidebar);
+  border-right: 1px solid var(--color-border-sidebar);
+}
+
+.app-sidebar__brand {
+  margin-bottom: 28px;
+  padding: 28px 22px 0;
+  color: var(--color-text-primary);
+  font-family: var(--font-family-heading);
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Huvudmeny */
+.app-sidebar__navigation {
+  display: grid;
+  gap: 4px;
+  padding: 0 11px;
+}
+
+.app-sidebar__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 11px;
+  border-radius: 11px;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 400;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.app-sidebar__item svg {
+  flex-shrink: 0;
+}
+
+.app-sidebar__navigation a.app-sidebar__item:hover:not(.app-sidebar__item--active) {
+  background-color: var(--color-background-secondary);
+  color: var(--color-text-primary);
+}
+
+.app-sidebar__item--active {
+  background-color: var(--color-background-active);
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+/* Nedersta menyvalet */
+.app-sidebar__footer {
+  margin-top: auto;
+  padding: 12px 11px;
+  border-top: 1px solid var(--color-border-sidebar);
+}
+
+.app-sidebar__item--footer {
+  color: var(--color-text-secondary);
+}
+
+/* Anpassning för mindre skärmar */
+@media (max-width: 700px) {
+  .app-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-sidebar {
+    position: static;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-sidebar);
+  }
+
+  .app-sidebar__brand {
+    margin-bottom: 0;
+    padding: 18px 20px;
+  }
+
+  .app-sidebar__navigation {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 0 12px 12px;
+  }
+
+  .app-sidebar__item {
+    flex-shrink: 0;
+  }
+
+  .app-sidebar__footer {
+    margin-top: 0;
+    padding: 8px 12px;
+  }
+}
