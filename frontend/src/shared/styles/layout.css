@@ -51,11 +51,17 @@
   color: var(--color-text-secondary);
   font-size: 0.875rem;
   font-weight: 400;
+  text-decoration: none;
   white-space: nowrap;
 }
 
 .app-sidebar__item svg {
   flex-shrink: 0;
+}
+
+.app-sidebar__navigation a.app-sidebar__item:hover:not(.app-sidebar__item--active) {
+  background-color: var(--color-background-secondary);
+  color: var(--color-text-primary);
 }
 
 .app-sidebar__item--active {

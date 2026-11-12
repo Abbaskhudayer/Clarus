@@ -1,5 +1,5 @@
-﻿import { AppLayout } from "../shared/components/AppLayout";
+﻿import { ClarusRouter } from "./ClarusRouter";
 
 export function ClarusApp() {
-  return <AppLayout />;
+  return <ClarusRouter />;
 }

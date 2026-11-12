@@ -1,3 +1,5 @@
+import { NavLink } from "react-router";
+
 type SidebarIconName =
   | "overview"
   | "ranking"
@@ -9,15 +11,19 @@ type SidebarIconName =
 type NavigationItem = {
   label: string;
   icon: SidebarIconName;
-  active: boolean;
+  path: string;
 };
 
 const navigationItems: NavigationItem[] = [
-  { label: "Översikt", icon: "overview", active: true },
-  { label: "Ranking", icon: "ranking", active: false },
-  { label: "Historik", icon: "history", active: false },
-  { label: "Jämförelser", icon: "comparison", active: false },
-  { label: "Metod", icon: "method", active: false },
+  { label: "Översikt", icon: "overview", path: "/" },
+  { label: "Ranking", icon: "ranking", path: "/ranking" },
+  { label: "Historik", icon: "history", path: "/historik" },
+  {
+    label: "Jämförelser",
+    icon: "comparison",
+    path: "/jamforelser",
+  },
+  { label: "Metod", icon: "method", path: "/metod" },
 ];
 
 function SidebarIcon({ name }: { name: SidebarIconName }) {
@@ -93,14 +99,17 @@ export function AppSidebar() {
 
       <nav className="app-sidebar__navigation" aria-label="Huvudmeny">
         {navigationItems.map((item) => (
-          <span
-            key={item.label}
-            className={`app-sidebar__item${item.active ? " app-sidebar__item--active" : ""}`}
-            aria-current={item.active ? "page" : undefined}
+          <NavLink
+            key={item.path}
+            to={item.path}
+            end
+            className={({ isActive }) =>
+              `app-sidebar__item${isActive ? " app-sidebar__item--active" : ""}`
+            }
           >
             <SidebarIcon name={item.icon} />
             <span>{item.label}</span>
-          </span>
+          </NavLink>
         ))}
       </nav>
 
