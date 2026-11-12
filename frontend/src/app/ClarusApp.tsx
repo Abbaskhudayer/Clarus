@@ -1,4 +1,5 @@
-﻿export function ClarusApp() {
-  return null
-}
+﻿import { AppLayout } from "../shared/components/AppLayout";
 
+export function ClarusApp() {
+  return <AppLayout />;
+}
