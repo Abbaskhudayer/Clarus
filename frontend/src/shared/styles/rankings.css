@@ -247,6 +247,151 @@
   line-height: 1.5;
 }
 
+/* Betyg per prognoshorisont */
+.rankings-matrix h2 {
+  font-size: 1.125rem;
+}
+
+.rankings-matrix__description {
+  margin-top: 5px;
+  margin-bottom: 15px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.rankings-matrix__status {
+  margin-bottom: 10px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.rankings-matrix__scroll {
+  overflow-x: auto;
+}
+
+.rankings-matrix__table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.rankings-matrix__table th,
+.rankings-matrix__table td {
+  padding: 13px 8px;
+}
+
+.rankings-matrix__table thead th {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+  text-align: center;
+}
+
+.rankings-matrix__table thead th:first-child {
+  text-align: left;
+}
+
+.rankings-matrix__table tbody tr {
+  border-top: 1px solid var(--color-border-default);
+}
+
+.rankings-matrix__table tbody th {
+  color: var(--color-text-primary);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.rankings-matrix__table td {
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.rankings-matrix__table th:first-child {
+  width: 205px;
+  padding-left: 0;
+}
+
+/* Markerar kolumnen för vald prognoshorisont. */
+.rankings-matrix__table .rankings-matrix__column--selected {
+  background-color: var(--color-background-active);
+}
+
+.rankings-matrix__table thead th.rankings-matrix__column--selected {
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+
+.rankings-matrix__dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background-color: var(--color-text-secondary);
+  vertical-align: middle;
+}
+
+.rankings-matrix__dot--rank-1 {
+  background-color: var(--color-rank-first);
+}
+
+.rankings-matrix__dot--rank-2 {
+  background-color: var(--color-rank-second);
+}
+
+.rankings-matrix__dot--rank-3 {
+  background-color: var(--color-rank-third);
+}
+
+.rankings-matrix__value {
+  display: inline-block;
+  min-width: 47px;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rankings-matrix__value--best {
+  border-color: var(--color-rank-first);
+  color: var(--color-rank-first);
+  font-weight: 700;
+}
+
+.rankings-matrix__note {
+  margin-top: 12px;
+  color: var(--color-text-secondary);
+  font-size: 0.6875rem;
+}
+
+/* Metod och datakällor */
+.rankings-footer {
+  display: grid;
+  gap: 16px;
+  margin-top: 21px;
+  padding-bottom: 18px;
+  color: var(--color-text-secondary);
+  font-size: 0.6875rem;
+}
+
+.rankings-footer a,
+.rankings-footer button {
+  color: var(--color-action-primary);
+}
+
+.rankings-footer button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.rankings-footer button:hover,
+.rankings-footer a:hover {
+  text-decoration: underline;
+}
+
 /* Laddning, fel och tomma resultat */
 .rankings-message {
   display: flex;
