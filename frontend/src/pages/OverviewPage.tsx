@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { OverviewHeader } from "../features/overview/OverviewHeader";
 import { ForecastScoreCard } from "../features/overview/ForecastScoreCard";
-import { AccuracyHistoryChart } from "../features/overview/AccuracyHistoryChart";
+import { AccuracyHistoryChart } from "../features/accuracy-history/AccuracyHistoryChart";
 import { ForecastObservationTable } from "../features/overview/ForecastObservationTable";
 
 import {
@@ -54,7 +54,7 @@ export function OverviewPage() {
   const [selectedLocation, setSelectedLocation] = useState("");
   const [horizonDays, setHorizonDays] = useState<ForecastHorizonDays>(1);
 
-  const [historyDays, setHistoryDays] = useState<HistoryPeriodDays>(14);
+  const [historyDays, setHistoryDays] = useState<HistoryPeriodDays>(7);
   const [showDataSources, setShowDataSources] = useState(false);
 
   const [refreshVersion, setRefreshVersion] = useState(0);

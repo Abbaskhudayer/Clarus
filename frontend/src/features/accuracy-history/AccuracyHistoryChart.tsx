@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 
 import type {
   AccuracyHistoryResponse,
+  ForecastHorizonDays,
   HistoryPeriodDays,
   SourceRankingsResponse,
   WeatherSourceKey,
@@ -15,6 +16,9 @@ type AccuracyHistoryChartProps = {
   error: string | null;
   onDaysChange: (days: HistoryPeriodDays) => void;
   onRetry: () => void;
+  variant?: "overview" | "history";
+  horizonDays?: ForecastHorizonDays;
+  onHorizonChange?: (days: ForecastHorizonDays) => void;
 };
 
 type ChartPoint = {
@@ -48,6 +52,7 @@ function getRankColor(rank: number | null | undefined): string {
 }
 
 const periodOptions: readonly HistoryPeriodDays[] = [7, 14, 21, 30];
+const horizonOptions: readonly ForecastHorizonDays[] = [1, 2, 3, 4, 5, 6, 7];
 
 const chartWidth = 1024;
 const chartHeight = 306;
@@ -203,31 +208,53 @@ export function AccuracyHistoryChart({
   error,
   onDaysChange,
   onRetry,
+  variant = "overview",
+  horizonDays,
+  onHorizonChange,
 }: AccuracyHistoryChartProps) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const [activeTooltip, setActiveTooltip] = useState<{
     date: string;
     x: number;
   } | null>(null);
+  const [hiddenSources, setHiddenSources] = useState<WeatherSourceKey[]>([]);
+  const isHistoryVariant = variant === "history";
   const dates = history ? getDates(history.firstDate, history.lastDate) : [];
 
   const hasScores =
     history?.points.some((point) => point.totalScore !== null) ?? false;
 
+  const hasVisibleScores =
+    !isHistoryVariant ||
+    (history?.points.some(
+      (point) =>
+        point.totalScore !== null && !hiddenSources.includes(point.sourceKey),
+    ) ??
+      false);
+
   const labelStep = dates.length <= 14 ? 1 : dates.length <= 21 ? 2 : 3;
   const activeDate = activeTooltip?.date ?? null;
   const activeIndex = activeDate ? dates.indexOf(activeDate) : -1;
   const tooltipWidth = 202;
-  const tooltipHeight = 102;
+  const tooltipHeight = isHistoryVariant
+    ? 39 + (sources.length - hiddenSources.length) * 21
+    : 102;
   const tooltipY =
     history && activeTooltip
-      ? getTooltipY(history, dates, activeTooltip.x, tooltipWidth, tooltipHeight)
+      ? getTooltipY(
+          history,
+          dates,
+          activeTooltip.x,
+          tooltipWidth,
+          tooltipHeight,
+        )
       : chartTop + 8;
   const sourceColors = Object.fromEntries(
     sources.map((source) => [
       source.key,
       getRankColor(
-        rankings?.rankings.find((entry) => entry.sourceKey === source.key)?.rank,
+        rankings?.rankings.find((entry) => entry.sourceKey === source.key)
+          ?.rank,
       ),
     ]),
   ) as Record<WeatherSourceKey, string>;
@@ -240,10 +267,15 @@ export function AccuracyHistoryChart({
           (entry) => entry.sourceKey === second.key,
         );
 
-        return (firstIndex < 0 ? sources.length : firstIndex) -
-          (secondIndex < 0 ? sources.length : secondIndex);
+        return (
+          (firstIndex < 0 ? sources.length : firstIndex) -
+          (secondIndex < 0 ? sources.length : secondIndex)
+        );
       })
     : sources;
+  const visibleSources = isHistoryVariant
+    ? orderedSources.filter((source) => !hiddenSources.includes(source.key))
+    : orderedSources;
 
   function showTooltip(date: string, index: number, svg: SVGSVGElement) {
     const canvas = canvasRef.current;
@@ -254,10 +286,7 @@ export function AccuracyHistoryChart({
     const visibleRight = (canvas.scrollLeft + canvas.clientWidth) * scale;
     const x = Math.max(
       visibleLeft + 8,
-      Math.min(
-        getX(index, dates.length) + 12,
-        visibleRight - tooltipWidth - 8,
-      ),
+      Math.min(getX(index, dates.length) + 12, visibleRight - tooltipWidth - 8),
     );
 
     setActiveTooltip({ date, x });
@@ -265,56 +294,204 @@ export function AccuracyHistoryChart({
 
   return (
     <section
-      className="overview-panel overview-chart"
+      className={
+        isHistoryVariant
+          ? "overview-panel overview-chart history-chart"
+          : "overview-panel overview-chart"
+      }
       aria-labelledby="overview-chart-title"
     >
-      <div className="overview-chart__top">
-        <h2 id="overview-chart-title">Historisk träffsäkerhet</h2>
+      {isHistoryVariant && (
+        <h2 id="overview-chart-title" className="history-page__visually-hidden">
+          Historisk träffsäkerhet
+        </h2>
+      )}
 
-        <div
-          className="overview-chart__periods"
-          role="group"
-          aria-label="Välj historikperiod"
-        >
-          {periodOptions.map((period) => (
-            <button
-              key={period}
-              type="button"
-              className={
-                period === days
-                  ? "overview-chart__period overview-chart__period--active"
-                  : "overview-chart__period"
-              }
-              aria-pressed={period === days}
-              onClick={() => {
+      {!isHistoryVariant && (
+        <div className="overview-chart__top">
+          <h2 id="overview-chart-title">Historisk träffsäkerhet</h2>
+
+          <div
+            className="overview-chart__periods"
+            role="group"
+            aria-label="Välj historikperiod"
+          >
+            {periodOptions.map((period) => (
+              <button
+                key={period}
+                type="button"
+                className={
+                  period === days
+                    ? "overview-chart__period overview-chart__period--active"
+                    : "overview-chart__period"
+                }
+                aria-pressed={period === days}
+                onClick={() => {
+                  setActiveTooltip(null);
+                  onDaysChange(period);
+                }}
+              >
+                {period} d
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {isHistoryVariant && (
+        <div className="history-chart__filters">
+          <div>
+            <p className="history-chart__filter-label">
+              <strong>Prognoshorisont</strong> – hur långt framåt prognosen
+              gällde
+            </p>
+
+            <div
+              className="history-chart__buttons history-chart__horizon-buttons"
+              role="group"
+              aria-label="Välj prognosens framförhållning"
+            >
+              {horizonOptions.map((horizon) => (
+                <button
+                  key={horizon}
+                  type="button"
+                  className={`history-chart__button${
+                    horizonDays === horizon
+                      ? " history-chart__button--active"
+                      : ""
+                  }`}
+                  aria-pressed={horizonDays === horizon}
+                  onClick={() => {
+                    setActiveTooltip(null);
+                    onHorizonChange?.(horizon);
+                  }}
+                >
+                  {horizon} d framåt
+                </button>
+              ))}
+            </div>
+
+            <select
+              id="history-horizon-select"
+              name="horizonDays"
+              className="history-chart__horizon-select"
+              aria-label="Välj prognosens framförhållning"
+              value={horizonDays ?? 1}
+              onChange={(event) => {
                 setActiveTooltip(null);
-                onDaysChange(period);
+                onHorizonChange?.(
+                  Number(event.target.value) as ForecastHorizonDays,
+                );
               }}
             >
-              {period} d
-            </button>
-          ))}
+              {horizonOptions.map((horizon) => (
+                <option key={horizon} value={horizon}>
+                  {horizon} {horizon === 1 ? "dag" : "dagar"} framåt
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <p className="history-chart__filter-label">
+              <strong>Visningsperiod</strong> – hur många dagar bakåt diagrammet
+              visar
+            </p>
+
+            <div
+              className="history-chart__buttons"
+              role="group"
+              aria-label="Välj historikperiod"
+            >
+              {periodOptions.map((period) => (
+                <button
+                  key={period}
+                  type="button"
+                  className={`history-chart__button${
+                    days === period ? " history-chart__button--active" : ""
+                  }`}
+                  aria-pressed={days === period}
+                  onClick={() => {
+                    setActiveTooltip(null);
+                    onDaysChange(period);
+                  }}
+                >
+                  {period} d
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="overview-chart__details">
         <p>
-          Varje punkt visar ett rullande{" "}
-          {history?.rollingWindowDays ?? 30}-dagarsbetyg fram till och med
-          datumet.
+          Varje punkt visar ett rullande {history?.rollingWindowDays ?? 30}
+          -dagarsbetyg fram till och med punktens datum.
         </p>
 
         <div className="overview-chart__legend">
-          {orderedSources.map((source) => (
-            <span key={source.key} className="overview-chart__legend-item">
-              <span
-                className="overview-chart__legend-dot"
-                style={{ backgroundColor: sourceColors[source.key] }}
-                aria-hidden="true"
-              />
-              {source.name}
-            </span>
-          ))}
+          {isHistoryVariant &&
+            orderedSources.map((source) => {
+              const isHidden = hiddenSources.includes(source.key);
+
+              return (
+                <button
+                  key={source.key}
+                  type="button"
+                  className="overview-chart__legend-item history-chart__legend-button"
+                  aria-pressed={!isHidden}
+                  aria-label={
+                    isHidden ? `Visa ${source.name}` : `Dölj ${source.name}`
+                  }
+                  title={
+                    isHidden ? `Visa ${source.name}` : `Dölj ${source.name}`
+                  }
+                  onClick={() => {
+                    setActiveTooltip(null);
+                    setHiddenSources((previous) =>
+                      previous.includes(source.key)
+                        ? previous.filter((key) => key !== source.key)
+                        : [...previous, source.key],
+                    );
+                  }}
+                >
+                  <span
+                    className="overview-chart__legend-dot"
+                    style={{ backgroundColor: sourceColors[source.key] }}
+                    aria-hidden="true"
+                  />
+
+                  {source.name}
+
+                  {isHidden && (
+                    <svg
+                      className="history-chart__legend-eye"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                      <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                      <path d="M9.53 9.53a3.5 3.5 0 0 0 4.94 4.94" />
+                      <path d="M2 2l20 20" />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
+
+          {!isHistoryVariant &&
+            orderedSources.map((source) => (
+              <span key={source.key} className="overview-chart__legend-item">
+                <span
+                  className="overview-chart__legend-dot"
+                  style={{ backgroundColor: sourceColors[source.key] }}
+                  aria-hidden="true"
+                />
+
+                {source.name}
+              </span>
+            ))}
         </div>
       </div>
 
@@ -333,14 +510,30 @@ export function AccuracyHistoryChart({
         </div>
       )}
 
-      {history && !hasScores && (
+      {isHistoryVariant && history && visibleSources.length === 0 && (
+        <p className="overview-message" role="status">
+          Välj minst en prognoskälla för att visa diagrammet.
+        </p>
+      )}
+
+      {history && !hasScores && !isHistoryVariant && (
         <p className="overview-message" role="status">
           Det finns ännu inte tillräckligt med jämförelsedata för att visa
           historiska betyg.
         </p>
       )}
 
-      {history && hasScores && (
+      {isHistoryVariant &&
+        history &&
+        visibleSources.length > 0 &&
+        !hasVisibleScores && (
+          <p className="overview-message" role="status">
+            Det finns inget betyg att visa för de valda prognoskällorna och
+            perioden.
+          </p>
+        )}
+
+      {history && hasScores && hasVisibleScores && (
         <div
           ref={canvasRef}
           className="overview-chart__canvas"
@@ -416,7 +609,7 @@ export function AccuracyHistoryChart({
               );
             })}
 
-            {sources.map((source) =>
+            {visibleSources.map((source) =>
               getSegments(history, dates, source.key).map((segment, index) => (
                 <g key={`${source.key}-${index}`}>
                   {segment.length > 1 && (
@@ -429,6 +622,7 @@ export function AccuracyHistoryChart({
                       strokeLinejoin="round"
                     />
                   )}
+
                   {segment.map((point, pointIndex) => (
                     <circle
                       key={pointIndex}
@@ -446,7 +640,8 @@ export function AccuracyHistoryChart({
 
             {dates.map((date, index) => {
               const x = getX(index, dates.length);
-              const previousX = index === 0 ? chartLeft : getX(index - 1, dates.length);
+              const previousX =
+                index === 0 ? chartLeft : getX(index - 1, dates.length);
               const nextX =
                 index === dates.length - 1
                   ? chartWidth - chartRight
@@ -467,10 +662,18 @@ export function AccuracyHistoryChart({
                   height={chartBottom - chartTop}
                   fill="transparent"
                   onPointerEnter={(event) =>
-                    showTooltip(date, index, event.currentTarget.ownerSVGElement!)
+                    showTooltip(
+                      date,
+                      index,
+                      event.currentTarget.ownerSVGElement!,
+                    )
                   }
                   onFocus={(event) =>
-                    showTooltip(date, index, event.currentTarget.ownerSVGElement!)
+                    showTooltip(
+                      date,
+                      index,
+                      event.currentTarget.ownerSVGElement!,
+                    )
                   }
                   onBlur={() => setActiveTooltip(null)}
                   tabIndex={0}
@@ -480,12 +683,17 @@ export function AccuracyHistoryChart({
             })}
 
             {activeIndex >= 0 && (
-              <g className="overview-chart__tooltip" transform={`translate(${activeTooltip!.x}, ${tooltipY})`}>
+              <g
+                className="overview-chart__tooltip"
+                transform={`translate(${activeTooltip!.x}, ${tooltipY})`}
+              >
                 <rect width={tooltipWidth} height={tooltipHeight} rx="8" />
+
                 <text x="12" y="20" className="overview-chart__tooltip-date">
                   {formatDate(activeDate!)}
                 </text>
-                {orderedSources.map((source, index) => {
+
+                {visibleSources.map((source, index) => {
                   const score = history.points.find(
                     (point) =>
                       point.windowEndDate === activeDate &&
@@ -493,12 +701,26 @@ export function AccuracyHistoryChart({
                   )?.totalScore;
 
                   return (
-                    <g key={source.key} transform={`translate(0, ${37 + index * 21})`}>
-                      <circle cx="15" cy="-4" r="3.5" fill={sourceColors[source.key]} />
+                    <g
+                      key={source.key}
+                      transform={`translate(0, ${37 + index * 21})`}
+                    >
+                      <circle
+                        cx="15"
+                        cy="-4"
+                        r="3.5"
+                        fill={sourceColors[source.key]}
+                      />
+
                       <text x="25" className="overview-chart__tooltip-source">
                         {source.name}
                       </text>
-                      <text x={tooltipWidth - 12} textAnchor="end" className="overview-chart__tooltip-score">
+
+                      <text
+                        x={tooltipWidth - 12}
+                        textAnchor="end"
+                        className="overview-chart__tooltip-score"
+                      >
                         {score === null || score === undefined
                           ? "Saknas"
                           : scoreFormatter.format(score)}
