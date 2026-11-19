@@ -1,0 +1,185 @@
+/* Metodsidans innehållsyta */
+.methodology-page {
+  width: 100%;
+  max-width: 1212px;
+  margin: 0 auto;
+  padding: 27px 40px 28px 52px;
+}
+
+.methodology-header h1 {
+  color: var(--color-text-primary);
+  font-size: 2rem;
+}
+
+.methodology-header p {
+  margin-top: 5px;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+/* Metodens fyra steg */
+.methodology-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.methodology-step {
+  padding: 18px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 16px;
+  background-color: var(--color-background-card);
+}
+
+.methodology-step__number {
+  display: block;
+  color: var(--color-action-primary);
+  font-family: var(--font-family-heading);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.methodology-step h2 {
+  margin-top: 10px;
+  color: var(--color-text-primary);
+  font-size: 1.125rem;
+}
+
+.methodology-step p {
+  margin-top: 6px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* Förklaring av träffar och totalbetyg */
+.methodology-panel {
+  margin-top: 24px;
+  padding: 18px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 16px;
+  background-color: var(--color-background-card);
+}
+
+.methodology-panel h2 {
+  color: var(--color-text-primary);
+  font-size: 1.125rem;
+}
+
+.methodology-table-wrapper {
+  width: 100%;
+  margin-top: 16px;
+  overflow-x: auto;
+}
+
+.methodology-table-wrapper:focus-visible {
+  outline: 2px solid var(--color-action-primary);
+  outline-offset: 2px;
+}
+
+.methodology-table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+}
+
+.methodology-table th,
+.methodology-table td {
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: top;
+  font-size: 0.8125rem;
+}
+
+.methodology-table th:first-child,
+.methodology-table td:first-child {
+  padding-left: 0;
+}
+
+.methodology-table th:last-child,
+.methodology-table td:last-child {
+  padding-right: 0;
+}
+
+.methodology-table thead th {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.methodology-table tbody tr {
+  border-top: 1px solid var(--color-border-default);
+}
+
+.methodology-table tbody th {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+.methodology-table tbody td {
+  color: var(--color-text-secondary);
+}
+
+.methodology-panel__description {
+  margin-top: 16px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.methodology-facts {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  list-style: none;
+}
+
+.methodology-facts strong {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+.methodology-data-sources {
+  margin-top: 18px;
+  color: var(--color-text-secondary);
+  font-size: 0.6875rem;
+}
+
+.methodology-data-sources a {
+  color: var(--color-action-primary);
+}
+
+@media (max-width: 1150px) {
+  .methodology-page {
+    padding-right: 28px;
+    padding-left: 28px;
+  }
+}
+
+@media (max-width: 800px) {
+  .methodology-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .methodology-page {
+    padding: 24px 16px;
+  }
+
+  .methodology-header h1 {
+    font-size: 1.875rem;
+  }
+
+  .methodology-step,
+  .methodology-panel {
+    padding: 15px;
+  }
+}
