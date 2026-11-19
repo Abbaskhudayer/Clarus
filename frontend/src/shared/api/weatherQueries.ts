@@ -1,6 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import type { ForecastHorizonDays, HistoryPeriodDays } from "../types/weatherApi";
+import type {
+  ForecastHorizonDays,
+  HistoryPeriodDays,
+} from "../types/weatherApi";
 import {
   getAccuracyHistory,
   getForecastComparisons,
@@ -28,9 +31,13 @@ export const weatherQueries = {
       queryKey: ["weather", "history", location, horizonDays, days],
       queryFn: () => getAccuracyHistory({ location, horizonDays, days }),
     }),
-  comparisons: (location: string, horizonDays: ForecastHorizonDays) =>
+  comparisons: (
+    location: string,
+    horizonDays: ForecastHorizonDays,
+    date?: string,
+  ) =>
     queryOptions({
-      queryKey: ["weather", "comparisons", location, horizonDays],
-      queryFn: () => getForecastComparisons({ location, horizonDays }),
+      queryKey: ["weather", "comparisons", location, horizonDays, date ?? null],
+      queryFn: () => getForecastComparisons({ location, horizonDays, date }),
     }),
 };
