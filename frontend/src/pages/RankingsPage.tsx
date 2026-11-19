@@ -1,10 +1,8 @@
-﻿import { useEffect, useState } from "react";
+﻿import { useState } from "react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 
-import {
-  getSourceRankings,
-  getWeatherLocations,
-} from "../shared/api/weatherApi";
+import { weatherQueries } from "../shared/api/weatherQueries";
 
 import type {
   ForecastHorizonDays,
@@ -23,11 +21,6 @@ type LocationsResult = {
 type RankingResult =
   | { data: SourceRankingsResponse; error?: never }
   | { data?: never; error: string };
-
-type RankingResults = {
-  key: string;
-  byHorizon: Partial<Record<ForecastHorizonDays, RankingResult>>;
-};
 
 const horizonOptions: readonly ForecastHorizonDays[] = [1, 2, 3, 4, 5, 6, 7];
 
@@ -75,83 +68,39 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function RankingsPage() {
-  const [locationsResult, setLocationsResult] =
-    useState<LocationsResult | null>(null);
-  const [selectedLocation, setSelectedLocation] = useState("");
+  const queryClient = useQueryClient();
+  const [locationChoice, setSelectedLocation] = useState("");
   const [horizonDays, setHorizonDays] = useState<ForecastHorizonDays>(1);
-  const [refreshVersion, setRefreshVersion] = useState(0);
-  const [rankingResults, setRankingResults] = useState<RankingResults | null>(
-    null,
-  );
   const [showDataSources, setShowDataSources] = useState(false);
 
-  const rankingsKey = `${selectedLocation}|${refreshVersion}`;
+  const locationsQuery = useQuery(weatherQueries.locations());
+  const locations = locationsQuery.data ?? [];
+  const selectedLocation = locations.some((item) => item.name === locationChoice)
+    ? locationChoice
+    : (locations[0]?.name ?? "");
+  const locationsResult: LocationsResult | null = locationsQuery.data
+    ? { data: locationsQuery.data, error: null }
+    : locationsQuery.isError && !locationsQuery.isFetching
+      ? { data: [], error: getErrorMessage(locationsQuery.error) }
+      : null;
 
-  // Hämtar tillgängliga väderstationer och sätter den valda platsen.
-  useEffect(() => {
-    const controller = new AbortController();
-
-    getWeatherLocations(controller.signal)
-      .then((locations) => {
-        if (controller.signal.aborted) return;
-
-        setLocationsResult({ data: locations, error: null });
-        setSelectedLocation((previous) =>
-          locations.some((location) => location.name === previous)
-            ? previous
-            : (locations[0]?.name ?? ""),
-        );
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setLocationsResult({ data: [], error: getErrorMessage(error) });
-        setSelectedLocation("");
-      });
-
-    return () => controller.abort();
-  }, [refreshVersion]);
-
-  // Hämtar alla horisonter en gång per ort för båda rankingsektionerna.
-  useEffect(() => {
-    if (!selectedLocation) return;
-
-    const controller = new AbortController();
-
-    for (const days of horizonOptions) {
-      getSourceRankings({
-        location: selectedLocation,
-        horizonDays: days,
-        signal: controller.signal,
-      })
-        .then((data) => {
-          if (controller.signal.aborted) return;
-
-          setRankingResults((previous) => ({
-            key: rankingsKey,
-            byHorizon: {
-              ...(previous?.key === rankingsKey ? previous.byHorizon : {}),
-              [days]: { data },
-            },
-          }));
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-
-          setRankingResults((previous) => ({
-            key: rankingsKey,
-            byHorizon: {
-              ...(previous?.key === rankingsKey ? previous.byHorizon : {}),
-              [days]: { error: getErrorMessage(error) },
-            },
-          }));
-        });
-    }
-
-    return () => controller.abort();
-  }, [selectedLocation, rankingsKey]);
-
-  const byHorizon =
-    rankingResults?.key === rankingsKey ? rankingResults.byHorizon : {};
+  const rankingQueries = useQueries({
+    queries: horizonOptions.map((days) => ({
+      ...weatherQueries.rankings(selectedLocation, days),
+      enabled: Boolean(selectedLocation),
+    })),
+  });
+  const byHorizon = Object.fromEntries(
+    horizonOptions.map((days, index) => {
+      const query = rankingQueries[index];
+      const result: RankingResult | undefined = query.data
+        ? { data: query.data }
+        : query.isError && !query.isFetching
+          ? { error: getErrorMessage(query.error) }
+          : undefined;
+      return [days, result];
+    }),
+  ) as Partial<Record<ForecastHorizonDays, RankingResult>>;
   const currentRanking = byHorizon[horizonDays] ?? null;
   const rankings = currentRanking?.data ?? null;
 
@@ -159,15 +108,18 @@ export function RankingsPage() {
   const tableSourceOrder =
     rankings?.rankings.map((item) => item.sourceKey) ?? sourceOrder;
 
-  const isRankingLoading = Boolean(selectedLocation) && currentRanking === null;
+  const isRankingLoading = Boolean(selectedLocation) &&
+    rankingQueries[horizonDays - 1].isFetching && !rankings;
   const isTableLoading =
     Boolean(selectedLocation) &&
-    horizonOptions.some((days) => byHorizon[days] === undefined);
+    rankingQueries.some((query) => query.isFetching && !query.data);
   const failedHorizons = horizonOptions.filter(
     (days) => byHorizon[days]?.error,
   );
 
-  const retry = () => setRefreshVersion((previous) => previous + 1);
+  const retry = () => {
+    void queryClient.invalidateQueries({ queryKey: ["weather"] });
+  };
 
   return (
     <div className="rankings-page">
