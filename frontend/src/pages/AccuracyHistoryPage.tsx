@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from "react";
 
 import { AccuracyHistoryChart } from "../features/accuracy-history/AccuracyHistoryChart";
+import { AccuracyHistorySummary } from "../features/accuracy-history/AccuracyHistorySummary";
 import {
   getAccuracyHistory,
   getSourceRankings,
@@ -219,6 +220,8 @@ export function AccuracyHistoryPage() {
         error={currentHistory?.error ?? null}
         onRetry={retry}
       />
+
+      <AccuracyHistorySummary history={history} rankings={rankings} />
 
       {currentRanking?.error && (
         <p className="history-page__message" role="alert">
