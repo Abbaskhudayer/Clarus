@@ -116,20 +116,41 @@ public class ForecastObservationMatchingService
         var forecastFromUtc = ToUtc(
             firstObservationDate.AddDays(-MaxForecastHorizonDays));
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         var snapshotsByDate =
             new Dictionary<(string SourceKey, DateOnly Date), ForecastSnapshot>();
 
-        foreach (var sourceKey in ForecastSources)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var snapshots = await _forecastRepository.GetHistoryAsync(
+        // De sex oberoende historikfrågorna kan hämtas samtidigt.
+        var forecastTasks = ForecastSources.Select(sourceKey =>
+            _forecastRepository.GetHistoryAsync(
                 sourceKey,
                 requestedLatitude,
                 requestedLongitude,
                 forecastFromUtc,
                 observationEndUtc.AddTicks(-1),
-                cancellationToken);
+                cancellationToken)).ToArray();
+
+        var observationTasks = ParameterIds.Select(parameterId =>
+            _observationRepository.GetHistoryAsync(
+                stationId,
+                parameterId,
+                observationFromUtc,
+                // Nederbörd som börjar före och slutar vid nästa dags midnatt ingår.
+                parameterId == 7
+                    ? observationEndUtc
+                    : observationEndUtc.AddTicks(-1),
+                cancellationToken)).ToArray();
+
+        await Task.WhenAll(
+            forecastTasks.Cast<Task>().Concat(observationTasks));
+
+        for (var sourceIndex = 0; sourceIndex < ForecastSources.Length; sourceIndex++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var sourceKey = ForecastSources[sourceIndex];
+            var snapshots = await forecastTasks[sourceIndex];
 
             // Väljer första sparade prognosen per källa och svensk kalenderdag
             foreach (var snapshot in snapshots
@@ -147,21 +168,12 @@ public class ForecastObservationMatchingService
 
         var matches = new List<ForecastObservationMatch>();
 
-        foreach (var parameterId in ParameterIds)
+        for (var parameterIndex = 0; parameterIndex < ParameterIds.Length; parameterIndex++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Inkluderar nederbörd som börjar före och slutar vid nästa dags midnatt
-            var observationToUtc = parameterId == 7
-                ? observationEndUtc
-                : observationEndUtc.AddTicks(-1);
-
-            var observations = await _observationRepository.GetHistoryAsync(
-                stationId,
-                parameterId,
-                observationFromUtc,
-                observationToUtc,
-                cancellationToken);
+            var parameterId = ParameterIds[parameterIndex];
+            var observations = await observationTasks[parameterIndex];
 
             if (parameterId == 7)
             {

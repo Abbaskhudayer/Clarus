@@ -1,27 +1,18 @@
-﻿import { useEffect, useState } from "react";
+﻿import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AccuracyHistoryChart } from "../features/accuracy-history/AccuracyHistoryChart";
 import { AccuracyHistorySummary } from "../features/accuracy-history/AccuracyHistorySummary";
-import {
-  getAccuracyHistory,
-  getSourceRankings,
-  getWeatherLocations,
-} from "../shared/api/weatherApi";
+import { weatherQueries } from "../shared/api/weatherQueries";
 
 import type {
-  AccuracyHistoryResponse,
   ForecastHorizonDays,
   HistoryPeriodDays,
-  SourceRankingsResponse,
   WeatherLocationResponse,
 } from "../shared/types/weatherApi";
 
 import "../shared/styles/overview.css";
 import "../shared/styles/accuracyHistory.css";
-
-type ApiResult<T> =
-  | { key: string; data: T; error?: never }
-  | { key: string; data?: never; error: string };
 
 type LocationsResult = {
   data: WeatherLocationResponse[];
@@ -33,107 +24,45 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function AccuracyHistoryPage() {
-  const [locationsResult, setLocationsResult] =
-    useState<LocationsResult | null>(null);
-  const [selectedLocation, setSelectedLocation] = useState("");
+  const queryClient = useQueryClient();
+  const [locationChoice, setSelectedLocation] = useState("");
   const [horizonDays, setHorizonDays] = useState<ForecastHorizonDays>(1);
   const [historyDays, setHistoryDays] = useState<HistoryPeriodDays>(7);
-  const [refreshVersion, setRefreshVersion] = useState(0);
 
-  const [historyResult, setHistoryResult] =
-    useState<ApiResult<AccuracyHistoryResponse> | null>(null);
-  const [rankingResult, setRankingResult] =
-    useState<ApiResult<SourceRankingsResponse> | null>(null);
+  const locationsQuery = useQuery(weatherQueries.locations());
+  const locations = locationsQuery.data ?? [];
+  const selectedLocation = locations.some((item) => item.name === locationChoice)
+    ? locationChoice
+    : (locations[0]?.name ?? "");
+  const locationsResult: LocationsResult | null = locationsQuery.data
+    ? { data: locationsQuery.data, error: null }
+    : locationsQuery.isError && !locationsQuery.isFetching
+      ? { data: [], error: getErrorMessage(locationsQuery.error) }
+      : null;
 
-  const historyKey = `${selectedLocation}|${horizonDays}|${historyDays}|${refreshVersion}`;
-  const rankingKey = `${selectedLocation}|${horizonDays}|${refreshVersion}`;
+  const historyQuery = useQuery({
+    ...weatherQueries.history(selectedLocation, horizonDays, historyDays),
+    enabled: Boolean(selectedLocation),
+  });
 
-  // Hämtar tillgängliga orter från backend.
-  useEffect(() => {
-    const controller = new AbortController();
+  const rankingQuery = useQuery({
+    ...weatherQueries.rankings(selectedLocation, horizonDays),
+    enabled: Boolean(selectedLocation),
+  });
 
-    getWeatherLocations(controller.signal)
-      .then((locations) => {
-        if (controller.signal.aborted) return;
+  const history = historyQuery.data ?? null;
+  const rankings = rankingQuery.data ?? null;
+  const isHistoryLoading = Boolean(selectedLocation) && historyQuery.isFetching && !history;
+  const historyError = historyQuery.isError && !history && !historyQuery.isFetching
+    ? getErrorMessage(historyQuery.error)
+    : null;
+  const rankingError = rankingQuery.isError && !rankings && !rankingQuery.isFetching
+    ? getErrorMessage(rankingQuery.error)
+    : null;
 
-        setLocationsResult({ data: locations, error: null });
-        setSelectedLocation((previous) =>
-          locations.some((location) => location.name === previous)
-            ? previous
-            : (locations[0]?.name ?? ""),
-        );
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-
-        setLocationsResult({ data: [], error: getErrorMessage(error) });
-        setSelectedLocation("");
-      });
-
-    return () => controller.abort();
-  }, [refreshVersion]);
-
-  // Hämtar de historiska betygen för vald ort, framförhållning och period.
-  useEffect(() => {
-    if (!selectedLocation) return;
-
-    const controller = new AbortController();
-
-    getAccuracyHistory({
-      location: selectedLocation,
-      horizonDays,
-      days: historyDays,
-      signal: controller.signal,
-    })
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setHistoryResult({ key: historyKey, data });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setHistoryResult({ key: historyKey, error: getErrorMessage(error) });
-        }
-      });
-
-    return () => controller.abort();
-  }, [selectedLocation, horizonDays, historyDays, historyKey]);
-
-  // Hämtar aktuell ranking för att färgsätta diagrammets källor.
-  useEffect(() => {
-    if (!selectedLocation) return;
-
-    const controller = new AbortController();
-
-    getSourceRankings({
-      location: selectedLocation,
-      horizonDays,
-      signal: controller.signal,
-    })
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setRankingResult({ key: rankingKey, data });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setRankingResult({ key: rankingKey, error: getErrorMessage(error) });
-        }
-      });
-
-    return () => controller.abort();
-  }, [selectedLocation, horizonDays, rankingKey]);
-
-  const currentHistory =
-    historyResult?.key === historyKey ? historyResult : null;
-  const currentRanking =
-    rankingResult?.key === rankingKey ? rankingResult : null;
-
-  const history = currentHistory?.data ?? null;
-  const rankings = currentRanking?.data ?? null;
-  const isHistoryLoading = Boolean(selectedLocation) && currentHistory === null;
-
-  const retry = () => setRefreshVersion((previous) => previous + 1);
+  const retry = () => {
+    void queryClient.invalidateQueries({ queryKey: ["weather"] });
+  };
 
   return (
     <div className="history-page">
@@ -217,15 +146,15 @@ export function AccuracyHistoryPage() {
         days={historyDays}
         onDaysChange={setHistoryDays}
         isLoading={isHistoryLoading}
-        error={currentHistory?.error ?? null}
+        error={historyError}
         onRetry={retry}
       />
 
       <AccuracyHistorySummary history={history} rankings={rankings} />
 
-      {currentRanking?.error && (
+      {rankingError && (
         <p className="history-page__message" role="alert">
-          Placeringarnas färger kan inte visas just nu. {currentRanking.error}
+          Placeringarnas färger kan inte visas just nu. {rankingError}
         </p>
       )}
     </div>

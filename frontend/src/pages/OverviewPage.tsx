@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from "react";
+﻿import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 
 import { OverviewHeader } from "../features/overview/OverviewHeader";
@@ -6,27 +7,15 @@ import { ForecastScoreCard } from "../features/overview/ForecastScoreCard";
 import { AccuracyHistoryChart } from "../features/accuracy-history/AccuracyHistoryChart";
 import { ForecastObservationTable } from "../features/overview/ForecastObservationTable";
 
-import {
-  getAccuracyHistory,
-  getForecastComparisons,
-  getSourceRankings,
-  getWeatherLocations,
-} from "../shared/api/weatherApi";
+import { weatherQueries } from "../shared/api/weatherQueries";
 
 import type {
-  AccuracyHistoryResponse,
-  ForecastComparisonsResponse,
   ForecastHorizonDays,
   HistoryPeriodDays,
-  SourceRankingsResponse,
   WeatherLocationResponse,
 } from "../shared/types/weatherApi";
 
 import "../shared/styles/overview.css";
-
-type ApiResult<T> =
-  | { key: string; data: T; error?: never }
-  | { key: string; data?: never; error: string };
 
 type LocationsResult = {
   data: WeatherLocationResponse[];
@@ -48,172 +37,54 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function OverviewPage() {
-  const [locationsResult, setLocationsResult] =
-    useState<LocationsResult | null>(null);
-
-  const [selectedLocation, setSelectedLocation] = useState("");
+  const queryClient = useQueryClient();
+  const [locationChoice, setSelectedLocation] = useState("");
   const [horizonDays, setHorizonDays] = useState<ForecastHorizonDays>(1);
-
   const [historyDays, setHistoryDays] = useState<HistoryPeriodDays>(7);
   const [showDataSources, setShowDataSources] = useState(false);
 
-  const [refreshVersion, setRefreshVersion] = useState(0);
+  const locationsQuery = useQuery(weatherQueries.locations());
+  const locations = locationsQuery.data ?? [];
+  const selectedLocation = locations.some((item) => item.name === locationChoice)
+    ? locationChoice
+    : (locations[0]?.name ?? "");
+  const locationsResult: LocationsResult | null = locationsQuery.data
+    ? { data: locationsQuery.data, error: null }
+    : locationsQuery.isError && !locationsQuery.isFetching
+      ? { data: [], error: getErrorMessage(locationsQuery.error) }
+      : null;
 
-  const [rankingResult, setRankingResult] =
-    useState<ApiResult<SourceRankingsResponse> | null>(null);
+  const rankingQuery = useQuery({
+    ...weatherQueries.rankings(selectedLocation, horizonDays),
+    enabled: Boolean(selectedLocation),
+  });
+  const historyQuery = useQuery({
+    ...weatherQueries.history(selectedLocation, horizonDays, historyDays),
+    enabled: Boolean(selectedLocation),
+  });
+  const comparisonQuery = useQuery({
+    ...weatherQueries.comparisons(selectedLocation, horizonDays),
+    enabled: Boolean(selectedLocation),
+  });
 
-  const [historyResult, setHistoryResult] =
-    useState<ApiResult<AccuracyHistoryResponse> | null>(null);
-
-  const [comparisonResult, setComparisonResult] =
-    useState<ApiResult<ForecastComparisonsResponse> | null>(null);
-
-  const rankingKey = `${selectedLocation}|${horizonDays}|${refreshVersion}`;
-
-  const historyKey = `${selectedLocation}|${horizonDays}|${historyDays}|${refreshVersion}`;
-
-  const comparisonKey = `${selectedLocation}|${horizonDays}|${refreshVersion}`;
-
-  // Hämtar orter från backend och väljer en tillgänglig ort.
-  useEffect(() => {
-    const controller = new AbortController();
-
-    getWeatherLocations(controller.signal)
-      .then((locations) => {
-        if (controller.signal.aborted) return;
-
-        setLocationsResult({
-          data: locations,
-          error: null,
-        });
-
-        setSelectedLocation((previous) => {
-          if (locations.some((item) => item.name === previous)) {
-            return previous;
-          }
-
-          return locations[0]?.name ?? "";
-        });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-
-        setLocationsResult({
-          data: [],
-          error: getErrorMessage(error),
-        });
-      });
-
-    return () => controller.abort();
-  }, [refreshVersion]);
-
-  // Hämtar källornas totalbetyg för vald ort och prognoshorisont.
-  useEffect(() => {
-    if (!selectedLocation) return;
-
-    const controller = new AbortController();
-
-    getSourceRankings({
-      location: selectedLocation,
-      horizonDays,
-      signal: controller.signal,
-    })
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setRankingResult({ key: rankingKey, data });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setRankingResult({
-            key: rankingKey,
-            error: getErrorMessage(error),
-          });
-        }
-      });
-
-    return () => controller.abort();
-  }, [selectedLocation, horizonDays, rankingKey]);
-
-  // Hämtar rullande historiska betyg för den valda perioden.
-  useEffect(() => {
-    if (!selectedLocation) return;
-
-    const controller = new AbortController();
-
-    getAccuracyHistory({
-      location: selectedLocation,
-      horizonDays,
-      days: historyDays,
-      signal: controller.signal,
-    })
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setHistoryResult({ key: historyKey, data });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setHistoryResult({
-            key: historyKey,
-            error: getErrorMessage(error),
-          });
-        }
-      });
-
-    return () => controller.abort();
-  }, [selectedLocation, horizonDays, historyDays, historyKey]);
-
-  // Hämtar prognoser och observationer för senaste avslutade väderdag.
-  useEffect(() => {
-    if (!selectedLocation) return;
-
-    const controller = new AbortController();
-
-    getForecastComparisons({
-      location: selectedLocation,
-      horizonDays,
-      signal: controller.signal,
-    })
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setComparisonResult({ key: comparisonKey, data });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setComparisonResult({
-            key: comparisonKey,
-            error: getErrorMessage(error),
-          });
-        }
-      });
-
-    return () => controller.abort();
-  }, [selectedLocation, horizonDays, comparisonKey]);
-
-  const currentRanking =
-    rankingResult?.key === rankingKey ? rankingResult : null;
-
-  const currentHistory =
-    historyResult?.key === historyKey ? historyResult : null;
-
-  const currentComparison =
-    comparisonResult?.key === comparisonKey ? comparisonResult : null;
-
-  const rankings = currentRanking?.data ?? null;
-  const history = currentHistory?.data ?? null;
-  const comparison = currentComparison?.data ?? null;
-
-  const isRankingLoading = Boolean(selectedLocation) && currentRanking === null;
-
-  const isHistoryLoading = Boolean(selectedLocation) && currentHistory === null;
-
-  const isComparisonLoading =
-    Boolean(selectedLocation) && currentComparison === null;
+  const rankings = rankingQuery.data ?? null;
+  const history = historyQuery.data ?? null;
+  const comparison = comparisonQuery.data ?? null;
+  const isRankingLoading = Boolean(selectedLocation) && rankingQuery.isFetching && !rankings;
+  const isHistoryLoading = Boolean(selectedLocation) && historyQuery.isFetching && !history;
+  const isComparisonLoading = Boolean(selectedLocation) && comparisonQuery.isFetching && !comparison;
+  const rankingError = rankingQuery.isError && !rankings && !rankingQuery.isFetching
+    ? getErrorMessage(rankingQuery.error)
+    : null;
+  const historyError = historyQuery.isError && !history && !historyQuery.isFetching
+    ? getErrorMessage(historyQuery.error)
+    : null;
+  const comparisonError = comparisonQuery.isError && !comparison && !comparisonQuery.isFetching
+    ? getErrorMessage(comparisonQuery.error)
+    : null;
 
   const retry = () => {
-    setRefreshVersion((previous) => previous + 1);
+    void queryClient.invalidateQueries({ queryKey: ["weather"] });
   };
 
   return (
@@ -223,7 +94,7 @@ export function OverviewPage() {
         selectedLocation={selectedLocation}
         horizonDays={horizonDays}
         lastObservationDate={rankings?.lastObservationDate ?? null}
-        isLoadingLocations={locationsResult === null}
+        isLoadingLocations={locationsQuery.isFetching && !locationsQuery.data}
         onLocationChange={setSelectedLocation}
         onHorizonChange={setHorizonDays}
       />
@@ -264,9 +135,9 @@ export function OverviewPage() {
           </p>
         )}
 
-        {currentRanking?.error && (
+        {rankingError && (
           <div className="overview-message" role="alert">
-            <span>{currentRanking.error}</span>
+            <span>{rankingError}</span>
             <button type="button" onClick={retry}>
               Försök igen
             </button>
@@ -287,7 +158,7 @@ export function OverviewPage() {
         rankings={rankings}
         days={historyDays}
         isLoading={isHistoryLoading}
-        error={currentHistory?.error ?? null}
+        error={historyError}
         onDaysChange={setHistoryDays}
         onRetry={retry}
       />
@@ -295,7 +166,7 @@ export function OverviewPage() {
       <ForecastObservationTable
         comparison={comparison}
         isLoading={isComparisonLoading}
-        error={currentComparison?.error ?? null}
+        error={comparisonError}
         onRetry={retry}
       />
 
