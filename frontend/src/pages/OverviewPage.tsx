@@ -41,7 +41,6 @@ export function OverviewPage() {
   const [locationChoice, setSelectedLocation] = useState("");
   const [horizonDays, setHorizonDays] = useState<ForecastHorizonDays>(1);
   const [historyDays, setHistoryDays] = useState<HistoryPeriodDays>(7);
-  const [showDataSources, setShowDataSources] = useState(false);
 
   const locationsQuery = useQuery(weatherQueries.locations());
   const locations = locationsQuery.data ?? [];
@@ -180,24 +179,9 @@ export function OverviewPage() {
 
       <footer className="overview-footer">
         <p>
-          Datakällor: SMHI, MET Norway och DWD ICON via Open-Meteo.
+          Prognosdata: SMHI SNOW, MET Norway och DWD ICON via Open-Meteo.
           Observationer: SMHI.{" "}
-          <button
-            type="button"
-            aria-expanded={showDataSources}
-            aria-controls="overview-data-sources-details"
-            onClick={() => setShowDataSources((previous) => !previous)}
-          >
-            Läs mer om datakällorna
-          </button>
-        </p>
-        <p
-          id="overview-data-sources-details"
-          className="overview-footer__details"
-          hidden={!showDataSources}
-        >
-          SMHI levererar SNOW-prognoser och observationer. MET Norway levererar
-          sina prognoser. DWD ICON-prognoser hämtas via Open-Meteo.
+          <Link to="/datakallor">Läs mer om datakällorna</Link>
         </p>
       </footer>
     </div>

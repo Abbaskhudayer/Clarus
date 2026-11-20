@@ -71,7 +71,6 @@ export function RankingsPage() {
   const queryClient = useQueryClient();
   const [locationChoice, setSelectedLocation] = useState("");
   const [horizonDays, setHorizonDays] = useState<ForecastHorizonDays>(1);
-  const [showDataSources, setShowDataSources] = useState(false);
 
   const locationsQuery = useQuery(weatherQueries.locations());
   const locations = locationsQuery.data ?? [];
@@ -426,27 +425,12 @@ export function RankingsPage() {
 
       <footer className="rankings-footer">
         <p>
-          <Link to="/metod">Hur räknas betyget?</Link>
+          Prognosdata: SMHI SNOW, MET Norway och DWD ICON via Open-Meteo.
+          Observationer: SMHI.{" "}
+          <Link to="/datakallor">Läs mer om datakällorna</Link>
         </p>
         <p>
-          Prognosdata: SMHI SNOW, MET Norway och DWD ICON (via Open-Meteo).
-          Observationer: SMHI.{" "}
-          <button
-            type="button"
-            aria-expanded={showDataSources}
-            aria-controls="rankings-data-sources-details"
-            onClick={() => setShowDataSources((previous) => !previous)}
-          >
-            Läs mer om datakällorna
-          </button>
-        </p>
-        <p
-          id="rankings-data-sources-details"
-          className="rankings-footer__details"
-          hidden={!showDataSources}
-        >
-          SMHI levererar SNOW-prognoser och observationer. MET Norway levererar
-          sina prognoser. DWD ICON-prognoser hämtas via Open-Meteo.
+          <Link to="/metod">Hur räknas betyget?</Link>
         </p>
       </footer>
     </div>

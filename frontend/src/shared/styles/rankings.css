@@ -367,27 +367,26 @@
 
 /* Metod och datakällor */
 .rankings-footer {
-  display: grid;
-  gap: 16px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 16px 24px;
   margin-top: 21px;
   padding-bottom: 18px;
   color: var(--color-text-secondary);
   font-size: 0.6875rem;
 }
 
-.rankings-footer a,
-.rankings-footer button {
+.rankings-footer p:last-child {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.rankings-footer a {
   color: var(--color-action-primary);
+  text-decoration: none;
 }
 
-.rankings-footer button {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: inherit;
-}
-
-.rankings-footer button:hover,
 .rankings-footer a:hover {
   text-decoration: underline;
 }
