@@ -114,10 +114,18 @@ export function AppSidebar() {
       </nav>
 
       <div className="app-sidebar__footer">
-        <span className="app-sidebar__item app-sidebar__item--footer">
+        <NavLink
+          to="/datakallor"
+          end
+          className={({ isActive }) =>
+            `app-sidebar__item app-sidebar__item--footer${
+              isActive ? " app-sidebar__item--active" : ""
+            }`
+          }
+        >
           <SidebarIcon name="sources" />
           <span>Datakällor</span>
-        </span>
+        </NavLink>
       </div>
     </aside>
   );

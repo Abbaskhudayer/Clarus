@@ -1,5 +1,5 @@
 ﻿import { BrowserRouter, Route, Routes } from "react-router";
-// import { DataSourcesPage } from "../pages/DataSourcesPage";
+import { DataSourcesPage } from "../pages/DataSourcesPage";
 
 import { AppLayout } from "../shared/components/AppLayout";
 import { OverviewPage } from "../pages/OverviewPage";
@@ -19,7 +19,7 @@ export function ClarusRouter() {
           <Route path="/historik" element={<AccuracyHistoryPage />} />
           <Route path="/jamforelser" element={<ForecastComparisonPage />} />
           <Route path="/metod" element={<MethodologyPage />} />
-          {/* <Route path="/datakallor" element={<DataSourcesPage />} /> */}
+          <Route path="/datakallor" element={<DataSourcesPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </AppLayout>

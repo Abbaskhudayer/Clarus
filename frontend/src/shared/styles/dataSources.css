@@ -1,0 +1,122 @@
+/* Datakällornas innehållsyta */
+.data-sources-page {
+  width: 100%;
+  max-width: 1212px;
+  margin: 0 auto;
+  padding: 27px 40px 28px 52px;
+}
+
+.data-sources-header h1 {
+  color: var(--color-text-primary);
+  font-size: 2rem;
+}
+
+.data-sources-header p {
+  margin-top: 5px;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+/* Källkort */
+.data-sources-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.data-sources-card {
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  background-color: var(--color-background-card);
+  border: 1px solid var(--color-border-default);
+  border-radius: 16px;
+}
+
+.data-sources-card h2 {
+  color: var(--color-text-primary);
+  font-size: 1.125rem;
+}
+
+.data-sources-card__description {
+  margin-top: 10px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.data-sources-card__license {
+  margin-top: 14px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.data-sources-card__license strong {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+.data-sources-card__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: auto 0 0;
+  padding: 14px 0 0;
+  list-style: none;
+}
+
+.data-sources-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-action-primary);
+  font-size: 0.8125rem;
+  text-decoration: none;
+}
+
+.data-sources-link:hover {
+  text-decoration: underline;
+}
+
+.data-sources-link svg {
+  flex-shrink: 0;
+}
+
+/* Förtydligande om beräknade betyg */
+.data-sources-notice {
+  margin-top: 24px;
+  padding: 16px 18px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 16px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+@media (max-width: 1150px) {
+  .data-sources-page {
+    padding-right: 28px;
+    padding-left: 28px;
+  }
+}
+
+@media (max-width: 800px) {
+  .data-sources-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .data-sources-page {
+    padding: 24px 16px;
+  }
+
+  .data-sources-header h1 {
+    font-size: 1.875rem;
+  }
+
+  .data-sources-card {
+    padding: 15px;
+  }
+}

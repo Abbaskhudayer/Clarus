@@ -596,22 +596,13 @@
   line-height: 1.5;
 }
 
-.overview-footer button {
-  padding: 0;
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+.overview-footer a {
+  color: var(--color-action-primary);
+  text-decoration: none;
 }
 
-.overview-footer button:hover,
-.overview-footer button:focus-visible {
+.overview-footer a:hover {
   text-decoration: underline;
-}
-
-.overview-footer__details {
-  margin-top: 8px;
 }
 
 /* Laddning och fel */
