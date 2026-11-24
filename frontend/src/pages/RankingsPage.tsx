@@ -1,12 +1,11 @@
 ﻿import { useState } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 
 import { weatherQueries } from "../shared/api/weatherQueries";
 
 import type {
   ForecastHorizonDays,
-  SourceRankingsResponse,
   WeatherLocationResponse,
   WeatherSourceKey,
 } from "../shared/types/weatherApi";
@@ -17,10 +16,6 @@ type LocationsResult = {
   data: WeatherLocationResponse[];
   error: string | null;
 };
-
-type RankingResult =
-  | { data: SourceRankingsResponse; error?: never }
-  | { data?: never; error: string };
 
 const horizonOptions: readonly ForecastHorizonDays[] = [1, 2, 3, 4, 5, 6, 7];
 
@@ -83,38 +78,21 @@ export function RankingsPage() {
       ? { data: [], error: getErrorMessage(locationsQuery.error) }
       : null;
 
-  const rankingQueries = useQueries({
-    queries: horizonOptions.map((days) => ({
-      ...weatherQueries.rankings(selectedLocation, days),
-      enabled: Boolean(selectedLocation),
-    })),
+  const rankingQuery = useQuery({
+    ...weatherQueries.allRankings(selectedLocation),
+    enabled: Boolean(selectedLocation),
   });
-  const byHorizon = Object.fromEntries(
-    horizonOptions.map((days, index) => {
-      const query = rankingQueries[index];
-      const result: RankingResult | undefined = query.data
-        ? { data: query.data }
-        : query.isError && !query.isFetching
-          ? { error: getErrorMessage(query.error) }
-          : undefined;
-      return [days, result];
-    }),
-  ) as Partial<Record<ForecastHorizonDays, RankingResult>>;
-  const currentRanking = byHorizon[horizonDays] ?? null;
-  const rankings = currentRanking?.data ?? null;
+  const byHorizon = new Map(rankingQuery.data?.map(result => [result.horizonDays, result]));
+  const rankings = byHorizon.get(horizonDays);
+  const rankingError = rankingQuery.isError && !rankingQuery.data
+    ? getErrorMessage(rankingQuery.error)
+    : null;
 
   // Tabellens radordning följer rankingen för vald prognoshorisont.
   const tableSourceOrder =
     rankings?.rankings.map((item) => item.sourceKey) ?? sourceOrder;
 
-  const isRankingLoading = Boolean(selectedLocation) &&
-    rankingQueries[horizonDays - 1].isFetching && !rankings;
-  const isTableLoading =
-    Boolean(selectedLocation) &&
-    rankingQueries.some((query) => query.isFetching && !query.data);
-  const failedHorizons = horizonOptions.filter(
-    (days) => byHorizon[days]?.error,
-  );
+  const isRankingLoading = rankingQuery.isFetching && !rankingQuery.data;
 
   const retry = () => {
     void queryClient.invalidateQueries({ queryKey: ["weather"] });
@@ -240,9 +218,9 @@ export function RankingsPage() {
           </p>
         )}
 
-        {currentRanking?.error && (
+        {rankingError && (
           <div className="rankings-message" role="alert">
-            <span>{currentRanking.error}</span>
+            <span>{rankingError}</span>
             <button type="button" onClick={retry}>
               Försök igen
             </button>
@@ -315,22 +293,10 @@ export function RankingsPage() {
           källan per dag är markerad.
         </p>
 
-        {isTableLoading && (
+        {isRankingLoading && (
           <p className="rankings-matrix__status" role="status">
             Hämtar betyg för 1–7 dagar...
           </p>
-        )}
-
-        {failedHorizons.length > 0 && (
-          <div className="rankings-message" role="alert">
-            <span>
-              Kunde inte hämta betyg för{" "}
-              {failedHorizons.map((days) => `${days} d`).join(", ")}.
-            </span>
-            <button type="button" onClick={retry}>
-              Försök igen
-            </button>
-          </div>
         )}
 
         <div
@@ -377,15 +343,15 @@ export function RankingsPage() {
                       {sourceNames[sourceKey]}
                     </th>
                     {horizonOptions.map((days) => {
-                      const result = byHorizon[days];
-                      const entry = result?.data?.rankings.find(
+                      const result = byHorizon.get(days);
+                      const entry = result?.rankings.find(
                         (item) => item.sourceKey === sourceKey,
                       );
                       const isBest =
                         entry?.rank === 1 && entry.totalScore !== null;
                       const score = entry?.totalScore;
                       const cellTitle =
-                        result?.error ??
+                        rankingError ??
                         entry?.totalScoreUnavailableReason ??
                         undefined;
 
@@ -402,7 +368,7 @@ export function RankingsPage() {
                             className={`rankings-matrix__value${isBest ? " rankings-matrix__value--best" : ""}`}
                             title={cellTitle}
                           >
-                            {result === undefined
+                            {result === undefined && !rankingError
                               ? "…"
                               : typeof score === "number"
                                 ? scoreFormatter.format(score)

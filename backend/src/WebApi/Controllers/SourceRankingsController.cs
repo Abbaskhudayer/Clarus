@@ -51,7 +51,7 @@ public class SourceRankingsController : ControllerBase
     [ProducesResponseType(
         typeof(ProblemDetails),
         StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<SourceRankingsResponse>> Get(
+    public async Task<IActionResult> Get(
         [FromQuery] string? location,
         [FromQuery] int? horizonDays,
         CancellationToken cancellationToken)
@@ -67,6 +67,28 @@ public class SourceRankingsController : ControllerBase
                 "HorizonDays must be between 1 and 7.");
         }
 
+        return await GetResults(location.Trim(), horizonDays, cancellationToken);
+    }
+
+    [HttpGet("all")]
+    [ProducesResponseType(typeof(SourceRankingsResponse[]), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] string? location,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(location))
+        {
+            return BadRequest("Location is required.");
+        }
+
+        return await GetResults(location.Trim(), null, cancellationToken);
+    }
+
+    private async Task<IActionResult> GetResults(
+        string location,
+        int? horizonDays,
+        CancellationToken cancellationToken)
+    {
         // Kontrollerar att den efterfrågade orten finns
         var selectedLocation = _locations.FirstOrDefault(
             item => string.Equals(
@@ -97,32 +119,15 @@ public class SourceRankingsController : ControllerBase
 
         try
         {
-            var result = await _rankingService.GetRankingsAsync(
-                locationName,
-                station.StationId.Trim(),
-                selectedLocation.ToCoordinate(),
-                horizonDays.Value,
-                cancellationToken);
+            var results = await _rankingService.GetAllRankingsAsync(
+                locationName, station.StationId.Trim(), selectedLocation.ToCoordinate(), cancellationToken);
 
-            // Översätter resultatet till API:ets svarsmodell
-            var rankings = result.Rankings.Select(entry =>
-                new SourceRankingEntryResponse(
-                    entry.Rank,
-                    entry.Accuracy.SourceKey,
-                    entry.Accuracy.TotalScore,
-                    entry.Accuracy.TotalScoreUnavailableReason,
-                    entry.Accuracy.Temperature,
-                    entry.Accuracy.Wind,
-                    entry.Accuracy.Precipitation))
-                .ToArray();
+            if (horizonDays.HasValue)
+            {
+                return Ok(ToResponse(results.Single(result => result.ForecastHorizonDays == horizonDays)));
+            }
 
-            return Ok(new SourceRankingsResponse(
-                result.LocationName,
-                result.StationId,
-                result.ForecastHorizonDays,
-                result.FirstObservationDate,
-                result.LastObservationDate,
-                rankings));
+            return Ok(results.Select(ToResponse).ToArray());
         }
         catch (Exception exception)
             when (exception is MongoException or TimeoutException)
@@ -136,6 +141,28 @@ public class SourceRankingsController : ControllerBase
                 title: "Ranking data is temporarily unavailable.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
+    }
+
+    private static SourceRankingsResponse ToResponse(SourceRankingResult result)
+    {
+        var rankings = result.Rankings.Select(entry =>
+            new SourceRankingEntryResponse(
+                entry.Rank,
+                entry.Accuracy.SourceKey,
+                entry.Accuracy.TotalScore,
+                entry.Accuracy.TotalScoreUnavailableReason,
+                entry.Accuracy.Temperature,
+                entry.Accuracy.Wind,
+                entry.Accuracy.Precipitation))
+            .ToArray();
+
+        return new SourceRankingsResponse(
+            result.LocationName,
+            result.StationId,
+            result.ForecastHorizonDays,
+            result.FirstObservationDate,
+            result.LastObservationDate,
+            rankings);
     }
 }
 

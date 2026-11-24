@@ -41,6 +41,24 @@ public class SourceRankingService
         int horizonDays,
         CancellationToken cancellationToken = default)
     {
+        if (horizonDays is < MinForecastHorizonDays or > MaxForecastHorizonDays)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(horizonDays),
+                "Forecast horizon must be between 1 and 7.");
+        }
+
+        var results = await GetAllRankingsAsync(
+            locationName, stationId, requestedCoordinate, cancellationToken);
+        return results.Single(result => result.ForecastHorizonDays == horizonDays);
+    }
+
+    public async Task<IReadOnlyList<SourceRankingResult>> GetAllRankingsAsync(
+        string locationName,
+        string stationId,
+        GeographicCoordinate requestedCoordinate,
+        CancellationToken cancellationToken = default)
+    {
         if (string.IsNullOrWhiteSpace(locationName))
         {
             throw new ArgumentException(
@@ -56,13 +74,6 @@ public class SourceRankingService
         }
 
         ArgumentNullException.ThrowIfNull(requestedCoordinate);
-
-        if (horizonDays is < MinForecastHorizonDays or > MaxForecastHorizonDays)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(horizonDays),
-                "Forecast horizon must be between 1 and 7.");
-        }
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -96,21 +107,26 @@ public class SourceRankingService
             stationId,
             lastObservationDate);
 
+        return accuracyResults
+            .GroupBy(result => result.ForecastHorizonDays)
+            .OrderBy(group => group.Key)
+            .Select(group => RankHorizon(locationName, stationId, group, cancellationToken))
+            .ToArray();
+    }
+
+    private static SourceRankingResult RankHorizon(
+        string locationName,
+        string stationId,
+        IGrouping<int, ForecastAccuracyResult> horizon,
+        CancellationToken cancellationToken)
+    {
         // Giltiga totalbetyg sorteras högst, därefter saknade betyg
-        var sortedResults = accuracyResults
-            .Where(result =>
-                result.ForecastHorizonDays == horizonDays)
+        var sortedResults = horizon
             .OrderByDescending(result => result.TotalScore)
             .ThenBy(
                 result => result.SourceKey,
                 StringComparer.Ordinal)
             .ToArray();
-
-        if (sortedResults.Length == 0)
-        {
-            throw new InvalidOperationException(
-                "No forecast sources were available for ranking.");
-        }
 
         var rankings = new List<SourceRankingEntry>(
             sortedResults.Length);
@@ -145,7 +161,7 @@ public class SourceRankingService
         return new SourceRankingResult(
             locationName,
             stationId,
-            horizonDays,
+            horizon.Key,
             sortedResults[0].FirstObservationDate,
             sortedResults[0].LastObservationDate,
             rankings.AsReadOnly());
