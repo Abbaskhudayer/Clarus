@@ -1,3 +1,563 @@
 # Clarus
 
-Ongoing project — stay tuned.
+[English](#english) | [Svenska](#svenska)
+
+---
+
+# English
+
+## Overview
+
+Clarus is a weather forecast verification application developed as part of a workplace-based learning (LIA) project at Finansia.
+
+The application automatically collects weather forecasts from multiple sources and compares them with observed weather data to evaluate forecast accuracy. The results are presented through a web interface, allowing users to compare weather sources across locations, weather parameters and forecast horizons.
+
+## Features
+
+- Automated collection of weather forecasts and observations.
+- Preservation of original API responses and structured weather data.
+- Evaluation of temperature, wind speed and precipitation.
+- Forecast verification for horizons of 1–7 days.
+- Accuracy scores and rankings of weather sources.
+- Historical accuracy charts.
+- Detailed comparisons between forecasts and observations.
+- Information about evaluation methodology and data sources.
+- Logging, error handling and health checks.
+
+## Tech Stack
+
+| Area | Technologies |
+|---|---|
+| Backend | C#, .NET 10, ASP.NET Core Web API |
+| Data collection | .NET Worker Service |
+| Frontend | React, TypeScript, Vite |
+| State and data fetching | TanStack Query |
+| Routing | React Router |
+| Styling | CSS |
+| Database | MongoDB |
+| Testing | xUnit |
+| API documentation | Swagger / OpenAPI |
+| Containerization | Docker |
+| Version control | Git, GitHub |
+
+## Architecture
+
+Clarus separates data collection, business logic, persistence, API communication and presentation.
+
+The Worker collects weather data from external APIs and stores it in MongoDB. The Web API retrieves and evaluates the stored data and provides the results to the React frontend.
+
+### Project Structure
+
+```text
+Clarus/
+├── backend/
+│   ├── src/
+│   │   ├── Application/
+│   │   ├── Domain/
+│   │   ├── Infrastructure/
+│   │   ├── WebApi/
+│   │   └── Worker/
+│   └── tests/
+│       ├── IntegrationTests/
+│       └── UnitTests/
+├── frontend/
+├── docs/
+├── Clarus.slnx
+└── README.md
+```
+
+| Component | Responsibility |
+|---|---|
+| Domain | Core models and domain concepts |
+| Application | Data collection and evaluation logic |
+| Infrastructure | External API integrations and database persistence |
+| WebApi | REST API and access to evaluation results |
+| Worker | Automated and scheduled data collection |
+| Frontend | Presentation and visualization of results |
+
+### Data Storage
+
+MongoDB stores original API responses, forecast snapshots and weather observations.
+
+Original responses are preserved separately from structured weather data, allowing the evaluation methodology to be adjusted without losing the original data.
+
+## Data Sources
+
+| Source | Data type | Provider |
+|---|---|---|
+| SMHI SNOW | Forecasts | [SMHI](https://www.smhi.se/) |
+| MET Norway | Forecasts | [MET Norway](https://www.met.no/) |
+| DWD ICON | Forecasts | [DWD](https://www.dwd.de/) via [Open-Meteo](https://open-meteo.com/) |
+| SMHI Observations | Observations | [SMHI](https://www.smhi.se/) |
+
+### Supported Locations
+
+| Location | Observation station | Station ID |
+|---|---|---|
+| Malmö | Malmö A | 52350 |
+| Helsingborg | Helsingborg A | 62040 |
+
+Observed weather data from SMHI is used as the reference for forecast verification.
+
+### Data Attribution
+
+Weather data is provided by external sources and is subject to their respective licenses and terms of use.
+
+- [SMHI – Terms of Use](https://www.smhi.se/data/om-smhis-data/villkor-for-anvandning)
+- [MET Norway – Terms of Service](https://api.met.no/doc/TermsOfService)
+- [Open-Meteo – Terms of Use](https://open-meteo.com/en/terms)
+
+Accuracy scores are calculated independently by Clarus and do not represent official evaluations by the data providers.
+
+## Evaluation Method
+
+Forecasts are evaluated against observations for the same location, weather parameter, time or time interval and forecast horizon.
+
+Only matching data available for all three forecast sources is included to ensure comparable evaluation results.
+
+The evaluation uses Mean Absolute Error (MAE), Hit Rate and, for precipitation occurrence, Balanced Accuracy and False Alarm Ratio.
+
+### Accuracy Tolerances
+
+| Parameter | Tolerance |
+|---|---|
+| Temperature | ±2 °C |
+| Wind speed | ±2 m/s |
+| Precipitation amount | ±0.5 mm per hour |
+
+Accuracy scores range from 0 to 10.
+
+Temperature and wind scores are based on their respective hit rates. The precipitation score combines precipitation amount accuracy and Balanced Accuracy with equal weighting.
+
+The overall score is the average of the three parameter scores.
+
+The evaluation uses a rolling period of 30 completed weather days. At least 24 valid comparisons per parameter are required to calculate a score. Precipitation scoring also requires observations of both wet and dry conditions.
+
+An overall score is calculated only when all three parameter scores are available.
+
+## Getting Started
+
+### Prerequisites
+
+- .NET 10 SDK
+- Node.js 22.22.0 or later
+- npm
+- MongoDB instance
+- Git
+
+Docker is required only when running the Worker as a container.
+
+### Configuration
+
+Configure sensitive backend settings using .NET User Secrets for local development.
+
+| Configuration key | Project |
+|---|---|
+| `MongoDb:ConnectionString` | WebApi, Worker |
+| `MongoDb:DatabaseName` | WebApi, Worker |
+| `MetNorway:UserAgent` | Worker |
+
+The MET Norway User-Agent must identify the application and include valid contact information.
+
+Weather locations, observation stations, collection schedules and allowed frontend origins are configured in the respective `appsettings.json` files.
+
+Sensitive configuration values must not be committed to version control.
+
+Set the local secrets for each project, replacing the placeholders with your own values:
+
+```bash
+dotnet user-secrets set "MongoDb:ConnectionString" "<your-connection-string>" --project backend/src/WebApi
+dotnet user-secrets set "MongoDb:DatabaseName" "<your-database-name>" --project backend/src/WebApi
+dotnet user-secrets set "MongoDb:ConnectionString" "<your-connection-string>" --project backend/src/Worker
+dotnet user-secrets set "MongoDb:DatabaseName" "<your-database-name>" --project backend/src/Worker
+dotnet user-secrets set "MetNorway:UserAgent" "<your-app-name> <your-contact-email>" --project backend/src/Worker
+```
+
+### Run the Web API
+
+From the project root:
+
+```bash
+dotnet run --project backend/src/WebApi
+```
+
+- API: http://localhost:5242
+- Swagger (development mode only): http://localhost:5242/swagger
+
+### Run the Worker
+
+From the project root, in a separate terminal:
+
+```bash
+dotnet run --project backend/src/Worker
+```
+
+The default collection schedules are:
+
+| Collection | Schedule |
+|---|---|
+| Forecasts | Daily at 06:30, Europe/Stockholm |
+| Observations | Daily at 08:00 UTC |
+
+The Worker also supports individual collection runs.
+
+Collect forecasts:
+
+```bash
+dotnet run --project backend/src/Worker -- --run-once true --WeatherDataCollection:Job forecasts
+```
+
+Collect observations:
+
+```bash
+dotnet run --project backend/src/Worker -- --run-once true --WeatherDataCollection:Job observations
+```
+
+### Run the Frontend
+
+From the project root, in a separate terminal:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+The frontend is available at http://localhost:5173.
+
+The default API address is `http://localhost:5242` and can be changed using the `VITE_API_BASE_URL` environment variable.
+
+The allowed frontend origins are configured through `Frontend:AllowedOrigins` in the Web API configuration.
+
+## Testing
+
+The backend includes unit and integration tests covering data collection, weather API integrations, persistence, forecast evaluation and REST endpoints.
+
+Run the following commands from the project root.
+
+### Backend
+
+```bash
+dotnet build Clarus.slnx
+dotnet test backend/tests/UnitTests
+dotnet test backend/tests/IntegrationTests
+```
+
+Integration tests require the following configuration in the IntegrationTests project's User Secrets:
+
+- `MongoDb:ConnectionString`
+- `MongoDb:DatabaseName`
+- `MongoDb:TestDatabaseName`
+- `MetNorway:UserAgent`
+
+Set the integration test secrets with a separate test database:
+
+```bash
+dotnet user-secrets set "MongoDb:ConnectionString" "<your-connection-string>" --project backend/tests/IntegrationTests
+dotnet user-secrets set "MongoDb:DatabaseName" "<your-database-name>" --project backend/tests/IntegrationTests
+dotnet user-secrets set "MongoDb:TestDatabaseName" "clarus_test" --project backend/tests/IntegrationTests
+dotnet user-secrets set "MetNorway:UserAgent" "<your-app-name> <your-contact-email>" --project backend/tests/IntegrationTests
+```
+
+Tests that write to MongoDB use the dedicated `clarus_test` database. This database must be separate from the application's database.
+
+Some integration tests require access to external APIs and existing historical weather data.
+
+### Frontend
+
+```bash
+cd frontend
+npm ci
+npm run build
+npm run lint
+```
+
+## Scope and limitations
+
+- The current implementation covers Malmö and Helsingborg.
+- Three forecast sources are evaluated.
+- Forecast horizons are limited to 1–7 days.
+- Evaluation is limited to temperature, wind speed and precipitation.
+- Accuracy scores depend on the availability and quality of historical data.
+- Geographical differences between forecast points and observation stations may affect the results.
+- Forecast sources may use related weather models and are therefore not necessarily independent.
+
+---
+
+# Svenska
+
+## Översikt
+
+Clarus är en applikation för utvärdering av väderprognoser, utvecklad som en del av ett LIA-projekt hos Finansia.
+
+Applikationen samlar automatiskt in väderprognoser från flera källor och jämför dem med observerade väderdata för att utvärdera prognosernas träffsäkerhet. Resultaten presenteras genom ett webbgränssnitt där användaren kan jämföra väderkällor utifrån ort, väderparameter och prognoshorisont.
+
+## Funktioner
+
+- Automatisk insamling av väderprognoser och observationer.
+- Bevarande av ursprungliga API-svar och strukturerade väderdata.
+- Utvärdering av temperatur, vindhastighet och nederbörd.
+- Utvärdering av prognoshorisonter på 1–7 dagar.
+- Träffsäkerhetsbetyg och ranking av väderkällor.
+- Diagram över historisk träffsäkerhet.
+- Detaljerade jämförelser mellan prognoser och observationer.
+- Information om utvärderingsmetod och datakällor.
+- Loggning, felhantering och hälsokontroller.
+
+## Teknikstack
+
+| Område | Tekniker |
+|---|---|
+| Backend | C#, .NET 10, ASP.NET Core Web API |
+| Datainsamling | .NET Worker Service |
+| Frontend | React, TypeScript, Vite |
+| Tillståndshantering och datahämtning | TanStack Query |
+| Navigering | React Router |
+| Styling | CSS |
+| Databas | MongoDB |
+| Testning | xUnit |
+| API-dokumentation | Swagger / OpenAPI |
+| Containerisering | Docker |
+| Versionshantering | Git, GitHub |
+
+## Arkitektur
+
+Clarus separerar datainsamling, affärslogik, datalagring, API-kommunikation och presentation.
+
+Workern samlar in väderdata från externa API:er och lagrar dessa i MongoDB. Web API hämtar och utvärderar lagrade data och tillhandahåller resultaten till React-frontenden.
+
+### Projektstruktur
+
+```text
+Clarus/
+├── backend/
+│   ├── src/
+│   │   ├── Application/
+│   │   ├── Domain/
+│   │   ├── Infrastructure/
+│   │   ├── WebApi/
+│   │   └── Worker/
+│   └── tests/
+│       ├── IntegrationTests/
+│       └── UnitTests/
+├── frontend/
+├── docs/
+├── Clarus.slnx
+└── README.md
+```
+
+| Komponent | Ansvar |
+|---|---|
+| Domain | Centrala modeller och domänbegrepp |
+| Application | Datainsamling och utvärderingslogik |
+| Infrastructure | Externa API-integrationer och datalagring |
+| WebApi | REST API och tillgång till utvärderingsresultat |
+| Worker | Automatisk och schemalagd datainsamling |
+| Frontend | Presentation och visualisering av resultat |
+
+### Datalagring
+
+MongoDB lagrar ursprungliga API-svar, prognosögonblicksbilder och väderobservationer.
+
+Ursprungliga svar bevaras separat från strukturerade väderdata, vilket gör det möjligt att ändra utvärderingsmetoden utan att förlora ursprungliga data.
+
+## Datakällor
+
+| Källa | Datatyp | Leverantör |
+|---|---|---|
+| SMHI SNOW | Prognoser | [SMHI](https://www.smhi.se/) |
+| MET Norway | Prognoser | [MET Norway](https://www.met.no/) |
+| DWD ICON | Prognoser | [DWD](https://www.dwd.de/) via [Open-Meteo](https://open-meteo.com/) |
+| SMHI Observationer | Observationer | [SMHI](https://www.smhi.se/) |
+
+### Orter som stöds
+
+| Ort | Observationsstation | Stations-ID |
+|---|---|---|
+| Malmö | Malmö A | 52350 |
+| Helsingborg | Helsingborg A | 62040 |
+
+Observerade väderdata från SMHI används som referens vid utvärdering av prognoser.
+
+### Källhänvisningar
+
+Väderdata tillhandahålls av externa källor och omfattas av respektive leverantörs licenser och användarvillkor.
+
+- [SMHI – Användarvillkor](https://www.smhi.se/data/om-smhis-data/villkor-for-anvandning)
+- [MET Norway – Användarvillkor](https://api.met.no/doc/TermsOfService)
+- [Open-Meteo – Användarvillkor](https://open-meteo.com/en/terms)
+
+Träffsäkerhetsbetygen beräknas självständigt av Clarus och representerar inte officiella utvärderingar från dataleverantörerna.
+
+## Utvärderingsmetod
+
+Prognoser utvärderas mot observationer för samma ort, väderparameter, tidpunkt eller tidsintervall och prognoshorisont.
+
+Endast matchande data som är tillgängliga för samtliga tre prognoskällor inkluderas för att säkerställa jämförbara utvärderingsresultat.
+
+Utvärderingen använder medelabsolutfel (MAE), träffandel (Hit Rate) samt balanserad träffsäkerhet (Balanced Accuracy) och falsklarmsandel (False Alarm Ratio) för förekomst av nederbörd.
+
+### Träfftoleranser
+
+| Parameter | Tolerans |
+|---|---|
+| Temperatur | ±2 °C |
+| Vindhastighet | ±2 m/s |
+| Nederbördsmängd | ±0,5 mm per timme |
+
+Träffsäkerhetsbetygen beräknas på en skala från 0 till 10.
+
+Temperatur- och vindbetygen baseras på respektive träffandel. Nederbördsbetyget kombinerar mängdträffsäkerhet och balanserad träffsäkerhet med lika viktning.
+
+Totalbetyget är medelvärdet av de tre parameterbetygen.
+
+Utvärderingen använder en rullande period på 30 avslutade väderdagar. Minst 24 giltiga jämförelser per parameter krävs för att beräkna ett betyg. Nederbördsbetyget kräver även observationer av både nederbörd och uppehåll.
+
+Totalbetyget beräknas endast när samtliga tre parameterbetyg är tillgängliga.
+
+## Kom igång
+
+### Förutsättningar
+
+- .NET 10 SDK
+- Node.js 22.22.0 eller senare
+- npm
+- MongoDB-instans
+- Git
+
+Docker krävs endast när Workern körs i en container.
+
+### Konfiguration
+
+Konfigurera känsliga backendinställningar med .NET User Secrets för lokal utveckling.
+
+| Konfigurationsnyckel | Projekt |
+|---|---|
+| `MongoDb:ConnectionString` | WebApi, Worker |
+| `MongoDb:DatabaseName` | WebApi, Worker |
+| `MetNorway:UserAgent` | Worker |
+
+MET Norways User-Agent måste identifiera applikationen och innehålla giltiga kontaktuppgifter.
+
+Väderorter, observationsstationer, insamlingsscheman och tillåtna frontendadresser konfigureras i respektive `appsettings.json`-fil.
+
+Känsliga konfigurationsvärden får inte läggas in i versionshanteringen.
+
+Ange lokala hemligheter för varje projekt och ersätt platshållarna med egna värden:
+
+```bash
+dotnet user-secrets set "MongoDb:ConnectionString" "<din-anslutningssträng>" --project backend/src/WebApi
+dotnet user-secrets set "MongoDb:DatabaseName" "<ditt-databasnamn>" --project backend/src/WebApi
+dotnet user-secrets set "MongoDb:ConnectionString" "<din-anslutningssträng>" --project backend/src/Worker
+dotnet user-secrets set "MongoDb:DatabaseName" "<ditt-databasnamn>" --project backend/src/Worker
+dotnet user-secrets set "MetNorway:UserAgent" "<ditt-appnamn> <din-kontaktadress>" --project backend/src/Worker
+```
+
+### Starta Web API
+
+Från projektets rot:
+
+```bash
+dotnet run --project backend/src/WebApi
+```
+
+- API: http://localhost:5242
+- Swagger (endast i utvecklingsläge): http://localhost:5242/swagger
+
+### Starta Worker
+
+Från projektets rot, i en separat terminal:
+
+```bash
+dotnet run --project backend/src/Worker
+```
+
+Insamlingens standardscheman är:
+
+| Insamling | Schema |
+|---|---|
+| Prognoser | Dagligen kl. 06:30, Europe/Stockholm |
+| Observationer | Dagligen kl. 08:00 UTC |
+
+Workern stödjer även enskilda insamlingskörningar.
+
+Samla in prognoser:
+
+```bash
+dotnet run --project backend/src/Worker -- --run-once true --WeatherDataCollection:Job forecasts
+```
+
+Samla in observationer:
+
+```bash
+dotnet run --project backend/src/Worker -- --run-once true --WeatherDataCollection:Job observations
+```
+
+### Starta frontend
+
+Från projektets rot, i en separat terminal:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Frontend är tillgänglig på http://localhost:5173.
+
+API:ets standardadress är `http://localhost:5242` och kan ändras med miljövariabeln `VITE_API_BASE_URL`.
+
+Tillåtna frontendadresser konfigureras genom `Frontend:AllowedOrigins` i Web API:s konfiguration.
+
+## Testning
+
+Backend innehåller enhets- och integrationstester som omfattar datainsamling, väder-API-integrationer, datalagring, prognosutvärdering och REST-endpoints.
+
+Kör följande kommandon från projektets rot.
+
+### Backend
+
+```bash
+dotnet build Clarus.slnx
+dotnet test backend/tests/UnitTests
+dotnet test backend/tests/IntegrationTests
+```
+
+Integrationstesterna kräver följande konfiguration i IntegrationTests-projektets User Secrets:
+
+- `MongoDb:ConnectionString`
+- `MongoDb:DatabaseName`
+- `MongoDb:TestDatabaseName`
+- `MetNorway:UserAgent`
+
+Ange hemligheterna för integrationstesterna med en separat testdatabas:
+
+```bash
+dotnet user-secrets set "MongoDb:ConnectionString" "<din-anslutningssträng>" --project backend/tests/IntegrationTests
+dotnet user-secrets set "MongoDb:DatabaseName" "<ditt-databasnamn>" --project backend/tests/IntegrationTests
+dotnet user-secrets set "MongoDb:TestDatabaseName" "clarus_test" --project backend/tests/IntegrationTests
+dotnet user-secrets set "MetNorway:UserAgent" "<ditt-appnamn> <din-kontaktadress>" --project backend/tests/IntegrationTests
+```
+
+Tester som skriver till MongoDB använder den dedikerade testdatabasen `clarus_test`. Denna databas måste vara separat från applikationens databas.
+
+Vissa integrationstester kräver tillgång till externa API:er och befintliga historiska väderdata.
+
+### Frontend
+
+```bash
+cd frontend
+npm ci
+npm run build
+npm run lint
+```
+
+## Omfattning och begränsningar
+
+- Den aktuella implementationen omfattar Malmö och Helsingborg.
+- Tre prognoskällor utvärderas.
+- Prognoshorisonterna är begränsade till 1–7 dagar.
+- Utvärderingen är begränsad till temperatur, vindhastighet och nederbörd.
+- Träffsäkerhetsbetygen är beroende av tillgången till och kvaliteten på historiska data.
+- Geografiska skillnader mellan prognospunkter och observationsstationer kan påverka resultaten.
+- Prognoskällorna kan använda besläktade vädermodeller och är därför inte nödvändigtvis oberoende av varandra.
