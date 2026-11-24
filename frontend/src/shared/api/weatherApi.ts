@@ -84,17 +84,9 @@ export function getWeatherLocations(
   return getJson<WeatherLocationResponse[]>("/api/locations", signal);
 }
 
-export function getSourceRankings({
-  location,
-  horizonDays,
-  signal,
-}: WeatherQuery): Promise<SourceRankingsResponse> {
-  const query = createWeatherQuery({
-    location,
-    horizonDays,
-  });
-
-  return getJson<SourceRankingsResponse>(`/api/rankings?${query}`, signal);
+export function getAllRankings(location: string): Promise<SourceRankingsResponse[]> {
+  const query = new URLSearchParams({ location });
+  return getJson<SourceRankingsResponse[]>(`/api/rankings/all?${query}`);
 }
 
 export function getAccuracyHistory({
