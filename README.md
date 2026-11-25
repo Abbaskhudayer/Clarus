@@ -1,3 +1,4 @@
+
 # Clarus
 
 [English](#english) | [Svenska](#svenska)
@@ -34,10 +35,15 @@ The application automatically collects weather forecasts from multiple sources a
 | State and data fetching | TanStack Query |
 | Routing | React Router |
 | Styling | CSS |
-| Database | MongoDB |
+| Database | MongoDB, MongoDB Atlas |
 | Testing | xUnit |
 | API documentation | Swagger / OpenAPI |
 | Containerization | Docker |
+| Web server | Nginx |
+| Cloud platform | Microsoft Azure |
+| Hosting | Azure Container Apps, Azure Container Apps Jobs |
+| Container registry | Azure Container Registry |
+| CI/CD | GitHub Actions |
 | Version control | Git, GitHub |
 
 ## Architecture
@@ -50,6 +56,10 @@ The Worker collects weather data from external APIs and stores it in MongoDB. Th
 
 ```text
 Clarus/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml
+│       └── deploy.yml
 ├── backend/
 │   ├── src/
 │   │   ├── Application/
@@ -145,7 +155,7 @@ An overall score is calculated only when all three parameter scores are availabl
 - MongoDB instance
 - Git
 
-Docker is required only when running the Worker as a container.
+Docker is required for container-based execution but is not required when running the application locally using .NET and npm.
 
 ### Configuration
 
@@ -192,7 +202,7 @@ From the project root, in a separate terminal:
 dotnet run --project backend/src/Worker
 ```
 
-The default collection schedules are:
+The default local collection schedules are:
 
 | Collection | Schedule |
 |---|---|
@@ -261,7 +271,7 @@ dotnet user-secrets set "MetNorway:UserAgent" "<your-app-name> <your-contact-ema
 
 Tests that write to MongoDB use the dedicated `clarus_test` database. This database must be separate from the application's database.
 
-Some integration tests require access to external APIs and existing historical weather data.
+Some integration tests require access to external weather APIs. Historical forecast evaluation is verified using controlled test data.
 
 ### Frontend
 
@@ -271,6 +281,45 @@ npm ci
 npm run build
 npm run lint
 ```
+
+### Automated Testing
+
+GitHub Actions runs backend builds, unit tests, selected integration tests, frontend builds and linting.
+
+Integration tests in CI use an isolated MongoDB instance, separate from the production database.
+
+Live integration tests against external weather APIs can be enabled manually through the CI workflow using the `run_live_tests` option.
+
+## Deployment
+
+Clarus is deployed to Microsoft Azure in the Sweden Central region.
+
+The application is available at [Clarus](https://clarus-frontend.thankfulcoast-2d9bb9ad.swedencentral.azurecontainerapps.io).
+
+The Web API and frontend run as Docker containers in Azure Container Apps. The frontend is served by Nginx.
+
+Forecast and observation collection run as separate scheduled Azure Container Apps Jobs using a shared Worker image.
+
+Docker images are stored in Azure Container Registry, and MongoDB Atlas is used as the production database.
+
+Production configuration and sensitive values are managed outside the repository.
+
+### CI/CD
+
+Continuous integration and continuous deployment are managed through GitHub Actions.
+
+| Workflow | Responsibility |
+|---|---|
+| [CI](.github/workflows/ci.yml) | Automated builds, testing and linting |
+| [Deploy](.github/workflows/deploy.yml) | Docker image builds, publishing and deployment to Azure |
+
+CI runs on pushes to branches other than `main`, pull requests targeting `main`, and manual execution.
+
+Changes affecting the application on `main` trigger deployment after successful CI checks. Deployment can also be triggered manually from `main`.
+
+GitHub Actions authenticates with Azure using OpenID Connect (OIDC).
+
+The deployment workflow uses versioned Docker images, automated resource verification and health checks. If resource updates or verification fail, the workflow attempts to restore the previous images.
 
 ## Scope and limitations
 
@@ -314,10 +363,15 @@ Applikationen samlar automatiskt in väderprognoser från flera källor och jäm
 | Tillståndshantering och datahämtning | TanStack Query |
 | Navigering | React Router |
 | Styling | CSS |
-| Databas | MongoDB |
+| Databas | MongoDB, MongoDB Atlas |
 | Testning | xUnit |
 | API-dokumentation | Swagger / OpenAPI |
 | Containerisering | Docker |
+| Webbserver | Nginx |
+| Molnplattform | Microsoft Azure |
+| Hosting | Azure Container Apps, Azure Container Apps Jobs |
+| Containerregister | Azure Container Registry |
+| CI/CD | GitHub Actions |
 | Versionshantering | Git, GitHub |
 
 ## Arkitektur
@@ -330,6 +384,10 @@ Workern samlar in väderdata från externa API:er och lagrar dessa i MongoDB. We
 
 ```text
 Clarus/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml
+│       └── deploy.yml
 ├── backend/
 │   ├── src/
 │   │   ├── Application/
@@ -425,7 +483,7 @@ Totalbetyget beräknas endast när samtliga tre parameterbetyg är tillgängliga
 - MongoDB-instans
 - Git
 
-Docker krävs endast när Workern körs i en container.
+Docker krävs vid containerbaserad körning men behövs inte när applikationen körs lokalt med .NET och npm.
 
 ### Konfiguration
 
@@ -472,7 +530,7 @@ Från projektets rot, i en separat terminal:
 dotnet run --project backend/src/Worker
 ```
 
-Insamlingens standardscheman är:
+Insamlingens lokala standardscheman är:
 
 | Insamling | Schema |
 |---|---|
@@ -541,7 +599,7 @@ dotnet user-secrets set "MetNorway:UserAgent" "<ditt-appnamn> <din-kontaktadress
 
 Tester som skriver till MongoDB använder den dedikerade testdatabasen `clarus_test`. Denna databas måste vara separat från applikationens databas.
 
-Vissa integrationstester kräver tillgång till externa API:er och befintliga historiska väderdata.
+Vissa integrationstester kräver tillgång till externa väder-API:er. Historisk prognosutvärdering verifieras med kontrollerade testdata.
 
 ### Frontend
 
@@ -551,6 +609,45 @@ npm ci
 npm run build
 npm run lint
 ```
+
+### Automatiserad testning
+
+GitHub Actions kör backendbyggen, enhetstester, utvalda integrationstester, frontendbyggen och linting.
+
+Integrationstester i CI använder en isolerad MongoDB-instans, separat från produktionsdatabasen.
+
+Integrationstester mot externa väder-API:er kan aktiveras manuellt genom CI-arbetsflödet med alternativet `run_live_tests`.
+
+## Driftsättning
+
+Clarus är driftsatt i Microsoft Azure i regionen Sweden Central.
+
+Applikationen är tillgänglig på [Clarus](https://clarus-frontend.thankfulcoast-2d9bb9ad.swedencentral.azurecontainerapps.io).
+
+Web API och frontend körs som Docker-containrar i Azure Container Apps. Frontenden tillhandahålls genom Nginx.
+
+Prognos- och observationsinsamlingen körs som separata schemalagda Azure Container Apps Jobs med en gemensam Worker-image.
+
+Docker-images lagras i Azure Container Registry och MongoDB Atlas används som produktionsdatabas.
+
+Produktionskonfiguration och känsliga värden hanteras utanför repot.
+
+### CI/CD
+
+Kontinuerlig integration och kontinuerlig driftsättning hanteras genom GitHub Actions.
+
+| Arbetsflöde | Ansvar |
+|---|---|
+| [CI](.github/workflows/ci.yml) | Automatiserade byggen, tester och linting |
+| [Deploy](.github/workflows/deploy.yml) | Byggning och publicering av Docker-images samt driftsättning i Azure |
+
+CI körs vid push till andra brancher än `main`, pull requests mot `main` och manuell körning.
+
+Ändringar som påverkar applikationen på `main` startar driftsättning efter godkända CI-kontroller. Driftsättningen kan även startas manuellt från `main`.
+
+GitHub Actions autentiserar mot Azure genom OpenID Connect (OIDC).
+
+Driftsättningsarbetsflödet använder versionshanterade Docker-images, automatiserad resursverifiering och hälsokontroller. Om resursuppdateringar eller verifiering misslyckas försöker arbetsflödet återställa tidigare images.
 
 ## Omfattning och begränsningar
 
