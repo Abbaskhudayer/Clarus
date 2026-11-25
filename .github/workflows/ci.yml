@@ -10,6 +10,18 @@ on:
     branches:
       - main
 
+  # Kontrollerar externa väder-API:er varje måndag
+  schedule:
+    - cron: '17 10 * * 1'
+
+  # Tillåter manuell körning av externa integrationstester
+  workflow_dispatch:
+    inputs:
+      run_live_tests:
+        description: Run live weather API integration tests
+        type: boolean
+        default: false
+
   # Gör arbetsflödet återanvändbart vid driftsättning
   workflow_call:
 
@@ -20,8 +32,24 @@ permissions:
 # Backend och frontend kontrolleras parallellt
 jobs:
   backend:
-    name: Backend build and unit tests
+    name: Backend build and tests
     runs-on: ubuntu-latest
+
+    # Startar en tillfällig och isolerad MongoDB-instans
+    services:
+      mongodb:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1})'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      MongoDb__ConnectionString: mongodb://127.0.0.1:27017
+      MongoDb__DatabaseName: clarus_ci_reference
 
     steps:
       # Hämtar källkoden till körmiljön
@@ -45,6 +73,46 @@ jobs:
       # Kör enhetstester utan att bygga lösningen igen
       - name: Run unit tests
         run: dotnet test backend/tests/UnitTests --configuration Release --no-build
+
+      # Konfigurerar integrationstester för den tillfälliga databasen
+      - name: Configure integration tests
+        run: |
+          dotnet user-secrets set \
+            "MongoDb:ConnectionString" "$MongoDb__ConnectionString" \
+            --project backend/tests/IntegrationTests
+
+          dotnet user-secrets set \
+            "MongoDb:DatabaseName" "$MongoDb__DatabaseName" \
+            --project backend/tests/IntegrationTests
+
+          dotnet user-secrets set \
+            "MongoDb:TestDatabaseName" "clarus_test" \
+            --project backend/tests/IntegrationTests
+
+      # Kör API- och databastester utan externa väder-API:er
+      - name: Run isolated integration tests
+        run: |
+          dotnet test backend/tests/IntegrationTests \
+            --configuration Release \
+            --no-build \
+            --filter 'FullyQualifiedName~WebApiTests|FullyQualifiedName~MongoForecastRepositoryTests|FullyQualifiedName~MongoObservationRepositoryTests|FullyQualifiedName~MongoRawWeatherApiResponseRepositoryTests|FullyQualifiedName~CacheMetadata_SurvivesMongoRoundTripAndUpdate'
+
+      # Kontrollerar verkliga API-svar separat från ordinarie CI
+      - name: Run live weather API integration tests
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_live_tests == true)
+        env:
+          MET_NORWAY_USER_AGENT: ${{ secrets.MET_NORWAY_USER_AGENT }}
+        run: |
+          test -n "$MET_NORWAY_USER_AGENT"
+
+          dotnet user-secrets set \
+            "MetNorway:UserAgent" "$MET_NORWAY_USER_AGENT" \
+            --project backend/tests/IntegrationTests
+
+          dotnet test backend/tests/IntegrationTests \
+            --configuration Release \
+            --no-build \
+            --filter 'FullyQualifiedName~CollectForecastsServiceTests|FullyQualifiedName~DwdIconIntegrationTests.LiveForecast_ForLocation_SavesCompleteData|FullyQualifiedName~MetNorwayIntegrationTests.LiveForecast_ForLocation_SavesCompleteData|FullyQualifiedName~SmhiForecastClientTests'
 
   frontend:
     name: Frontend build and lint
