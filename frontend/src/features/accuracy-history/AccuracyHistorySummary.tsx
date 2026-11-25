@@ -1,3 +1,4 @@
+import { HorizontalScrollArea } from "../../shared/components/HorizontalScrollArea";
 import type {
   AccuracyHistoryResponse,
   SourceRankingsResponse,
@@ -75,11 +76,9 @@ export function AccuracyHistorySummary({
     >
       <h2 id="accuracy-summary-title">Sammanfattning för perioden</h2>
 
-      <div
+      <HorizontalScrollArea
         className="accuracy-summary__table-wrapper"
-        role="region"
-        aria-label="Sammanfattning av träffsäkerhet för vald period"
-        tabIndex={0}
+        label="Sammanfattning av träffsäkerhet för vald period"
       >
         <table className="accuracy-summary__table">
           <thead>
@@ -169,7 +168,7 @@ export function AccuracyHistorySummary({
             })}
           </tbody>
         </table>
-      </div>
+      </HorizontalScrollArea>
 
       <p className="accuracy-summary__note">
         Förändring = visar hur många poäng betyget har ökat eller minskat under

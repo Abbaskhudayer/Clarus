@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { HorizontalScrollArea } from "../../shared/components/HorizontalScrollArea";
 
 import type {
   AccuracyHistoryResponse,
@@ -534,12 +535,10 @@ export function AccuracyHistoryChart({
         )}
 
       {history && hasScores && hasVisibleScores && (
-        <div
-          ref={canvasRef}
+        <HorizontalScrollArea
+          scrollRef={canvasRef}
           className="overview-chart__canvas"
-          role="region"
-          aria-label="Historikdiagram, rulla horisontellt vid behov"
-          tabIndex={0}
+          label="Historikdiagram, rulla horisontellt vid behov"
           onScroll={() => setActiveTooltip(null)}
         >
           <svg
@@ -731,7 +730,7 @@ export function AccuracyHistoryChart({
               </g>
             )}
           </svg>
-        </div>
+        </HorizontalScrollArea>
       )}
     </section>
   );

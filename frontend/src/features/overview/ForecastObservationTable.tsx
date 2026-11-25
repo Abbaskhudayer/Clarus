@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
+import { HorizontalScrollArea } from "../../shared/components/HorizontalScrollArea";
 
 import type {
   ForecastComparisonEntryResponse,
@@ -293,11 +294,9 @@ export function ForecastObservationTable({
 
       {comparison && selectedTime && (
         <>
-          <div
+          <HorizontalScrollArea
             className="overview-comparison__table-wrapper"
-            role="region"
-            aria-label="Prognos mot observation, rulla horisontellt vid behov"
-            tabIndex={0}
+            label="Prognos mot observation, rulla horisontellt vid behov"
           >
             <table className="overview-comparison__table">
               <thead>
@@ -363,7 +362,7 @@ export function ForecastObservationTable({
                 })}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollArea>
 
           <div className="overview-comparison__bottom">
             <p className="overview-comparison__note">

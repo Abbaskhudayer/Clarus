@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { HorizontalScrollArea } from "../../shared/components/HorizontalScrollArea";
 
 import type {
   ForecastComparisonEntryResponse,
@@ -211,11 +212,9 @@ export function ForecastComparisonTable({
 
       {comparison && entries.length > 0 && (
         <>
-          <div
+          <HorizontalScrollArea
             className="forecast-comparison-table-wrapper"
-            role="region"
-            aria-label="Prognoser jämfört med observation, rulla horisontellt vid behov"
-            tabIndex={0}
+            label="Prognoser jämfört med observation, rulla horisontellt vid behov"
           >
             <table className="forecast-comparison-table">
               <thead>
@@ -295,7 +294,7 @@ export function ForecastComparisonTable({
                 })}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollArea>
 
           <p className="forecast-comparison-panel__note">
             Värdet inom parentes visar avvikelsen (prognos minus observation).

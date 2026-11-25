@@ -1,5 +1,6 @@
 ﻿import "../shared/styles/methodology.css";
 import { Link } from "react-router";
+import { HorizontalScrollArea } from "../shared/components/HorizontalScrollArea";
 
 const methodologySteps = [
   {
@@ -54,11 +55,9 @@ export function MethodologyPage() {
       >
         <h2 id="methodology-hit-title">Vad räknas som en träff?</h2>
 
-        <div
+        <HorizontalScrollArea
           className="methodology-table-wrapper"
-          role="region"
-          aria-label="Träfftoleranser för väderparametrar"
-          tabIndex={0}
+          label="Träfftoleranser för väderparametrar"
         >
           <table className="methodology-table">
             <thead>
@@ -89,7 +88,7 @@ export function MethodologyPage() {
               </tr>
             </tbody>
           </table>
-        </div>
+        </HorizontalScrollArea>
 
         <p className="methodology-panel__description">
           För nederbörd bedöms både mängden och om prognosen fick rätt om det

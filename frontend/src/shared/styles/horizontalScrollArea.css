@@ -1,0 +1,42 @@
+.horizontal-scroll-area {
+  min-width: 0;
+}
+
+.horizontal-scroll-area__hint {
+  display: none;
+}
+
+.horizontal-scroll-area__frame {
+  position: relative;
+  min-width: 0;
+}
+
+@media (max-width: 700px) {
+  .horizontal-scroll-area__hint {
+    display: block;
+    margin: 10px 0 4px;
+    color: var(--color-text-secondary);
+    font-size: 0.75rem;
+  }
+
+  .horizontal-scroll-area__frame::before,
+  .horizontal-scroll-area__frame::after {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    width: 24px;
+    pointer-events: none;
+    content: "";
+  }
+
+  .horizontal-scroll-area__frame--left::before {
+    left: 0;
+    background: linear-gradient(to right, var(--color-background-card), transparent);
+  }
+
+  .horizontal-scroll-area__frame--right::after {
+    right: 0;
+    background: linear-gradient(to left, var(--color-background-card), transparent);
+  }
+}

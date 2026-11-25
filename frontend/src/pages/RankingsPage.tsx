@@ -1,6 +1,7 @@
 ﻿import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
+import { HorizontalScrollArea } from "../shared/components/HorizontalScrollArea";
 
 import { weatherQueries } from "../shared/api/weatherQueries";
 
@@ -299,11 +300,9 @@ export function RankingsPage() {
           </p>
         )}
 
-        <div
+        <HorizontalScrollArea
           className="rankings-matrix__scroll"
-          role="region"
-          aria-label="Betyg för alla prognoshorisonter, rulla horisontellt vid behov"
-          tabIndex={0}
+          label="Betyg för alla prognoshorisonter, rulla horisontellt vid behov"
         >
           <table className="rankings-matrix__table">
             <caption className="rankings-sr-only">
@@ -382,7 +381,7 @@ export function RankingsPage() {
               })}
             </tbody>
           </table>
-        </div>
+        </HorizontalScrollArea>
 
         <p className="rankings-matrix__note">
           – = Betyg saknas på grund av otillräckligt underlag.

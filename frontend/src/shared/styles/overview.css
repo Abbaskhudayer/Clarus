@@ -677,6 +677,20 @@
 }
 
 @media (max-width: 700px) {
+  .forecast-score-card {
+    min-height: 130px;
+    padding: 15px 17px;
+  }
+
+  .forecast-score-card__header {
+    min-height: 0;
+    gap: 5px;
+  }
+
+  .forecast-score-card__result {
+    padding-top: 10px;
+  }
+
   .overview-page {
     padding: 24px 16px;
   }
