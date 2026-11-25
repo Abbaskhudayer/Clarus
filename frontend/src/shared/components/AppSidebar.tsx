@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router";
 
 type SidebarIconName =
@@ -93,11 +94,49 @@ function SidebarIcon({ name }: { name: SidebarIconName }) {
 }
 
 export function AppSidebar() {
-  return (
-    <aside className="app-sidebar">
-      <div className="app-sidebar__brand">Clarus</div>
+  const [isOpen, setIsOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-      <nav className="app-sidebar__navigation" aria-label="Huvudmeny">
+  useEffect(() => {
+    if (!isOpen) return;
+    const isMobile = window.matchMedia("(max-width: 700px)");
+    const previousOverflow = document.body.style.overflow;
+    if (isMobile.matches) document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target) && !menuButtonRef.current?.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [isOpen]);
+
+  return (
+    <>
+    {isOpen && <div className="app-sidebar__backdrop" aria-hidden="true" onClick={() => setIsOpen(false)} />}
+    <aside className="app-sidebar">
+      <div className="app-sidebar__header">
+        <div className="app-sidebar__brand">Clarus</div>
+        <button ref={menuButtonRef} className="app-sidebar__toggle" type="button" aria-expanded={isOpen} aria-controls="app-navigation" onClick={() => setIsOpen((open) => !open)}>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d={isOpen ? "M5 5l14 14M19 5 5 19" : "M4 6h16M4 12h16M4 18h16"} /></svg>
+          <span>Meny</span>
+        </button>
+      </div>
+
+      <div ref={menuRef} id="app-navigation" className={`app-sidebar__menu${isOpen ? " app-sidebar__menu--open" : ""}`}>
+      <nav className="app-sidebar__navigation" aria-label="Huvudmeny" onClick={() => setIsOpen(false)}>
         {navigationItems.map((item) => (
           <NavLink
             key={item.path}
@@ -116,6 +155,7 @@ export function AppSidebar() {
       <div className="app-sidebar__footer">
         <NavLink
           to="/datakallor"
+          onClick={() => setIsOpen(false)}
           end
           className={({ isActive }) =>
             `app-sidebar__item app-sidebar__item--footer${
@@ -127,6 +167,8 @@ export function AppSidebar() {
           <span>Datakällor</span>
         </NavLink>
       </div>
+      </div>
     </aside>
+    </>
   );
 }
