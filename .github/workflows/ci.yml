@@ -1,0 +1,81 @@
+name: CI
+
+# Anger när arbetsflödet ska köras
+on:
+  push:
+    branches-ignore:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  # Gör arbetsflödet återanvändbart vid driftsättning
+  workflow_call:
+
+# Begränsar arbetsflödets behörighet till läsning av repot
+permissions:
+  contents: read
+
+# Backend och frontend kontrolleras parallellt
+jobs:
+  backend:
+    name: Backend build and unit tests
+    runs-on: ubuntu-latest
+
+    steps:
+      # Hämtar källkoden till körmiljön
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Installerar rätt version av .NET SDK
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      # Återställer NuGet-beroenden för hela lösningen
+      - name: Restore dependencies
+        run: dotnet restore Clarus.slnx
+
+      # Verifierar att hela lösningen bygger i Release-läge
+      - name: Build solution
+        run: dotnet build Clarus.slnx --configuration Release --no-restore
+
+      # Kör enhetstester utan att bygga lösningen igen
+      - name: Run unit tests
+        run: dotnet test backend/tests/UnitTests --configuration Release --no-build
+
+  frontend:
+    name: Frontend build and lint
+    runs-on: ubuntu-latest
+
+    # Kör frontendens terminalkommandon från frontendmappen
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      # Hämtar källkoden till körmiljön
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Installerar Node.js och aktiverar cache för npm-paket
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Installerar beroenden enligt package-lock.json
+      - name: Install dependencies
+        run: npm ci
+
+      # Kontrollerar koden enligt projektets ESLint-regler
+      - name: Run lint
+        run: npm run lint
+
+      # Verifierar TypeScript-kompilering och produktionsbygge
+      - name: Build frontend
+        run: npm run build
