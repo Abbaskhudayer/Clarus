@@ -1,0 +1,330 @@
+name: Deploy
+
+# Driftsätter ändringar som påverkar applikationen på main
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/**'
+      - '.dockerignore'
+      - 'Clarus.slnx'
+
+  # Tillåter manuell driftsättning från GitHub
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Förhindrar samtidiga produktionsdriftsättningar
+concurrency:
+  group: clarus-production
+  cancel-in-progress: false
+
+# Gemensam konfiguration för driftsättningen
+env:
+  RESOURCE_GROUP: clarus
+  ACR_NAME: acrclarusdev
+  ACR_SERVER: acrclarusdev-hqbqhegffnb2hyb6.azurecr.io
+  API_APP_NAME: clarus-api
+  FRONTEND_APP_NAME: clarus-frontend
+  WORKER_IMAGE_NAME: clarus-worker
+  FORECAST_JOB_NAME: clarus-worker-job
+  OBSERVATION_JOB_NAME: clarus-observations-job
+  API_URL: https://clarus-api.thankfulcoast-2d9bb9ad.swedencentral.azurecontainerapps.io
+  FRONTEND_URL: https://clarus-frontend.thankfulcoast-2d9bb9ad.swedencentral.azurecontainerapps.io
+  IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  # Återanvänder befintliga bygg- och testkontroller
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy application and workers
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    # Tillåter autentisering mot Azure genom OIDC
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Autentiserar mot Azure utan permanenta lösenord
+      - name: Login to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Säkerställer stöd för Container Apps och Worker-jobb
+      - name: Setup Azure Container Apps extension
+        run: |
+          az extension add --name containerapp --upgrade
+
+      # Autentiserar Docker mot befintligt containerregister
+      - name: Login to Azure Container Registry
+        run: az acr login --name "$ACR_NAME"
+
+      # Bygger backend med en unik och spårbar imagetagg
+      - name: Build backend image
+        run: |
+          docker build \
+            -f backend/src/WebApi/Dockerfile \
+            -t "$ACR_SERVER/$API_APP_NAME:$IMAGE_TAG" .
+
+      # Bygger frontend med backendens produktionsadress
+      - name: Build frontend image
+        run: |
+          docker build \
+            -f frontend/Dockerfile \
+            --build-arg VITE_API_BASE_URL="$API_URL" \
+            -t "$ACR_SERVER/$FRONTEND_APP_NAME:$IMAGE_TAG" .
+
+      # Bygger en gemensam image för båda insamlingsjobben
+      - name: Build worker image
+        run: |
+          docker build \
+            -f backend/src/Worker/Dockerfile \
+            -t "$ACR_SERVER/$WORKER_IMAGE_NAME:$IMAGE_TAG" .
+
+      # Laddar upp samtliga images innan driftsättningen påbörjas
+      - name: Push Docker images
+        run: |
+          docker push "$ACR_SERVER/$API_APP_NAME:$IMAGE_TAG"
+          docker push "$ACR_SERVER/$FRONTEND_APP_NAME:$IMAGE_TAG"
+          docker push "$ACR_SERVER/$WORKER_IMAGE_NAME:$IMAGE_TAG"
+
+      # Driftsätter och återställer tidigare images vid fel
+      - name: Deploy and verify resources
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          declare -A previous_images
+          attempted_resources=()
+
+          # Hämtar aktuell image för en app eller ett Worker-jobb
+          get_image() {
+            local type="$1"
+            local name="$2"
+
+            if [[ "$type" == "app" ]]; then
+              az containerapp show \
+                --name "$name" \
+                --resource-group "$RESOURCE_GROUP" \
+                --query "properties.template.containers[?name=='$name'].image | [0]" \
+                --output tsv
+            else
+              az containerapp job show \
+                --name "$name" \
+                --resource-group "$RESOURCE_GROUP" \
+                --query "properties.template.containers[?name=='$name'].image | [0]" \
+                --output tsv
+            fi
+          }
+
+          # Väntar tills rätt image och revision är redo
+          verify_resource() {
+            local type="$1"
+            local name="$2"
+            local image="$3"
+            local state
+
+            for attempt in {1..30}; do
+              if [[ "$type" == "app" ]]; then
+                state=$(az containerapp show \
+                  --name "$name" \
+                  --resource-group "$RESOURCE_GROUP" \
+                  --query "{image:properties.template.containers[?name=='$name'].image | [0],status:properties.provisioningState,latest:properties.latestRevisionName,ready:properties.latestReadyRevisionName}" \
+                  --output json) || return 1
+
+                if jq -e --arg image "$image" \
+                  '.image == $image and .status == "Succeeded" and .latest != null and .latest == .ready' \
+                  <<< "$state" > /dev/null; then
+                  return 0
+                fi
+              else
+                state=$(az containerapp job show \
+                  --name "$name" \
+                  --resource-group "$RESOURCE_GROUP" \
+                  --query "{image:properties.template.containers[?name=='$name'].image | [0],status:properties.provisioningState}" \
+                  --output json) || return 1
+
+                if jq -e --arg image "$image" \
+                  '.image == $image and .status == "Succeeded"' \
+                  <<< "$state" > /dev/null; then
+                  return 0
+                fi
+              fi
+
+              sleep 10
+            done
+
+            echo "::error::Resource verification failed for $name"
+            return 1
+          }
+
+          # Uppdaterar endast imagen och behåller befintlig konfiguration
+          update_resource() {
+            local type="$1"
+            local name="$2"
+            local image="$3"
+
+            if [[ "$type" == "app" ]]; then
+              az containerapp update \
+                --name "$name" \
+                --resource-group "$RESOURCE_GROUP" \
+                --container-name "$name" \
+                --image "$image" \
+                --output none || return 1
+            else
+              az containerapp job update \
+                --name "$name" \
+                --resource-group "$RESOURCE_GROUP" \
+                --container-name "$name" \
+                --image "$image" \
+                --output none || return 1
+            fi
+
+            verify_resource "$type" "$name" "$image"
+          }
+
+          # Hanterar tillfälliga anslutningsproblem och kallstarter
+          check_url() {
+            curl --fail --silent --show-error \
+              --retry 10 --retry-all-errors \
+              --retry-delay 10 --max-time 30 \
+              "$1" \
+              --output /dev/null
+          }
+
+          # Verifierar backend och databasanslutning
+          verify_backend() {
+            check_url "$API_URL/health" || return 1
+            check_url "$API_URL/health/mongodb" || return 1
+            check_url "$API_URL/api/locations"
+          }
+
+          # Verifierar startsidan och direktnavigering till undersidor
+          verify_frontend() {
+            check_url "$FRONTEND_URL/" || return 1
+            check_url "$FRONTEND_URL/ranking"
+          }
+
+          # Återställer berörda resurser i omvänd ordning vid fel
+          rollback() {
+            local exit_code="$1"
+            local rollback_failed=0
+            local resource type name
+
+            trap - EXIT
+
+            if [[ "$exit_code" -eq 0 ]]; then
+              return 0
+            fi
+
+            set +e
+
+            echo "::warning::Deployment failed. Starting rollback."
+
+            for ((i=${#attempted_resources[@]}-1; i>=0; i--)); do
+              resource="${attempted_resources[$i]}"
+              type="${resource%%:*}"
+              name="${resource#*:}"
+
+              echo "Restoring $name to ${previous_images[$name]}"
+
+              if ! update_resource \
+                "$type" "$name" "${previous_images[$name]}"; then
+                echo "::error::Rollback failed for $name"
+                rollback_failed=1
+              fi
+            done
+
+            if ! verify_backend; then
+              rollback_failed=1
+            fi
+
+            if ! verify_frontend; then
+              rollback_failed=1
+            fi
+
+            if [[ "$rollback_failed" -eq 0 ]]; then
+              echo "Rollback completed successfully."
+            else
+              echo "::error::Rollback incomplete. Manual intervention required."
+            fi
+
+            # En misslyckad driftsättning ska alltid markeras som misslyckad
+            exit "$exit_code"
+          }
+
+          # Sparar tidigare image-versioner före första uppdateringen
+          previous_images["$API_APP_NAME"]=$(get_image app "$API_APP_NAME")
+          previous_images["$FRONTEND_APP_NAME"]=$(get_image app "$FRONTEND_APP_NAME")
+          previous_images["$FORECAST_JOB_NAME"]=$(get_image job "$FORECAST_JOB_NAME")
+          previous_images["$OBSERVATION_JOB_NAME"]=$(get_image job "$OBSERVATION_JOB_NAME")
+
+          for name in \
+            "$API_APP_NAME" \
+            "$FRONTEND_APP_NAME" \
+            "$FORECAST_JOB_NAME" \
+            "$OBSERVATION_JOB_NAME"; do
+
+            test -n "${previous_images[$name]}"
+            test "${previous_images[$name]}" != "None"
+
+            echo "$name: ${previous_images[$name]}"
+          done
+
+          # Aktiverar rollback innan någon resurs ändras
+          trap 'rollback "$?"' EXIT
+
+          # Registrerar resursen innan uppdateringen påbörjas
+          deploy_resource() {
+            local type="$1"
+            local name="$2"
+            local image="$3"
+
+            attempted_resources+=("$type:$name")
+
+            update_resource "$type" "$name" "$image"
+          }
+
+          # Driftsätter och verifierar backend
+          deploy_resource app "$API_APP_NAME" \
+            "$ACR_SERVER/$API_APP_NAME:$IMAGE_TAG"
+
+          verify_backend
+
+          # Driftsätter och verifierar frontend
+          deploy_resource app "$FRONTEND_APP_NAME" \
+            "$ACR_SERVER/$FRONTEND_APP_NAME:$IMAGE_TAG"
+
+          verify_frontend
+
+          # Uppdaterar båda Worker-jobben utan att starta datainsamling
+          deploy_resource job "$FORECAST_JOB_NAME" \
+            "$ACR_SERVER/$WORKER_IMAGE_NAME:$IMAGE_TAG"
+
+          deploy_resource job "$OBSERVATION_JOB_NAME" \
+            "$ACR_SERVER/$WORKER_IMAGE_NAME:$IMAGE_TAG"
+
+          # Verifierar applikationens tillgänglighet efter driftsättningen
+          verify_backend
+          verify_frontend
+
+          trap - EXIT
+
+          echo "Deployment completed successfully."

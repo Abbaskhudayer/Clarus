@@ -1,0 +1,145 @@
+name: CI
+
+# Anger när arbetsflödet ska köras
+on:
+  push:
+    branches-ignore:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  # Tillåter manuell körning av externa integrationstester
+  workflow_dispatch:
+    inputs:
+      run_live_tests:
+        description: Run live weather API integration tests
+        type: boolean
+        default: false
+
+  # Gör arbetsflödet återanvändbart vid driftsättning
+  workflow_call:
+
+# Begränsar arbetsflödets behörighet till läsning av repot
+permissions:
+  contents: read
+
+# Backend och frontend kontrolleras parallellt
+jobs:
+  backend:
+    name: Backend build and tests
+    runs-on: ubuntu-latest
+
+    # Startar en tillfällig och isolerad MongoDB-instans
+    services:
+      mongodb:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1})'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      MongoDb__ConnectionString: mongodb://127.0.0.1:27017
+      MongoDb__DatabaseName: clarus_ci_reference
+
+    steps:
+      # Hämtar källkoden till körmiljön
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Installerar rätt version av .NET SDK
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      # Återställer NuGet-beroenden för hela lösningen
+      - name: Restore dependencies
+        run: dotnet restore Clarus.slnx
+
+      # Verifierar att hela lösningen bygger i Release-läge
+      - name: Build solution
+        run: dotnet build Clarus.slnx --configuration Release --no-restore
+
+      # Kör enhetstester utan att bygga lösningen igen
+      - name: Run unit tests
+        run: dotnet test backend/tests/UnitTests --configuration Release --no-build
+
+      # Konfigurerar integrationstester för den tillfälliga databasen
+      - name: Configure integration tests
+        run: |
+          dotnet user-secrets set \
+            "MongoDb:ConnectionString" "$MongoDb__ConnectionString" \
+            --project backend/tests/IntegrationTests
+
+          dotnet user-secrets set \
+            "MongoDb:DatabaseName" "$MongoDb__DatabaseName" \
+            --project backend/tests/IntegrationTests
+
+          dotnet user-secrets set \
+            "MongoDb:TestDatabaseName" "clarus_test" \
+            --project backend/tests/IntegrationTests
+
+      # Kör API- och databastester utan externa väder-API:er
+      - name: Run isolated integration tests
+        run: |
+          dotnet test backend/tests/IntegrationTests \
+            --configuration Release \
+            --no-build \
+            --filter 'FullyQualifiedName~WebApiTests|FullyQualifiedName~MongoForecastRepositoryTests|FullyQualifiedName~MongoObservationRepositoryTests|FullyQualifiedName~MongoRawWeatherApiResponseRepositoryTests|FullyQualifiedName~CacheMetadata_SurvivesMongoRoundTripAndUpdate|FullyQualifiedName~HistoricalWeatherEvaluationIntegrationTests'
+
+      # Kontrollerar verkliga API-svar separat från ordinarie CI
+      - name: Run live weather API integration tests
+        if: github.event_name == 'workflow_dispatch' && inputs.run_live_tests == true
+        env:
+          MET_NORWAY_USER_AGENT: ${{ secrets.MET_NORWAY_USER_AGENT }}
+        run: |
+          test -n "$MET_NORWAY_USER_AGENT"
+
+          dotnet user-secrets set \
+            "MetNorway:UserAgent" "$MET_NORWAY_USER_AGENT" \
+            --project backend/tests/IntegrationTests
+
+          dotnet test backend/tests/IntegrationTests \
+            --configuration Release \
+            --no-build \
+            --filter 'FullyQualifiedName~CollectForecastsServiceTests|FullyQualifiedName~DwdIconIntegrationTests.LiveForecast_ForLocation_SavesCompleteData|FullyQualifiedName~MetNorwayIntegrationTests.LiveForecast_ForLocation_SavesCompleteData|FullyQualifiedName~SmhiForecastClientTests'
+
+  frontend:
+    name: Frontend build and lint
+    runs-on: ubuntu-latest
+
+    # Kör frontendens terminalkommandon från frontendmappen
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      # Hämtar källkoden till körmiljön
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Installerar Node.js och aktiverar cache för npm-paket
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Installerar beroenden enligt package-lock.json
+      - name: Install dependencies
+        run: npm ci
+
+      # Kontrollerar koden enligt projektets ESLint-regler
+      - name: Run lint
+        run: npm run lint
+
+      # Verifierar TypeScript-kompilering och produktionsbygge
+      - name: Build frontend
+        run: npm run build
