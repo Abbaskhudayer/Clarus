@@ -10,10 +10,6 @@ on:
     branches:
       - main
 
-  # Kontrollerar externa väder-API:er varje måndag
-  schedule:
-    - cron: '17 10 * * 1'
-
   # Tillåter manuell körning av externa integrationstester
   workflow_dispatch:
     inputs:
@@ -95,11 +91,11 @@ jobs:
           dotnet test backend/tests/IntegrationTests \
             --configuration Release \
             --no-build \
-            --filter 'FullyQualifiedName~WebApiTests|FullyQualifiedName~MongoForecastRepositoryTests|FullyQualifiedName~MongoObservationRepositoryTests|FullyQualifiedName~MongoRawWeatherApiResponseRepositoryTests|FullyQualifiedName~CacheMetadata_SurvivesMongoRoundTripAndUpdate'
+            --filter 'FullyQualifiedName~WebApiTests|FullyQualifiedName~MongoForecastRepositoryTests|FullyQualifiedName~MongoObservationRepositoryTests|FullyQualifiedName~MongoRawWeatherApiResponseRepositoryTests|FullyQualifiedName~CacheMetadata_SurvivesMongoRoundTripAndUpdate|FullyQualifiedName~HistoricalWeatherEvaluationIntegrationTests'
 
       # Kontrollerar verkliga API-svar separat från ordinarie CI
       - name: Run live weather API integration tests
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_live_tests == true)
+        if: github.event_name == 'workflow_dispatch' && inputs.run_live_tests == true
         env:
           MET_NORWAY_USER_AGENT: ${{ secrets.MET_NORWAY_USER_AGENT }}
         run: |
