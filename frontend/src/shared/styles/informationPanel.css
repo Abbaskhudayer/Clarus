@@ -1,0 +1,36 @@
+.information-panel {
+  margin-top: 24px;
+  padding: 16px 18px;
+  border: 1px solid var(--color-border-sidebar);
+  border-radius: 15px;
+  background: var(--color-background-page);
+}
+
+.information-panel p {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.information-panel p + p {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-sidebar);
+}
+
+.information-panel a {
+  color: var(--color-action-primary);
+}
+
+.information-panel strong {
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+
+.information-panel a {
+  text-decoration: none;
+}
+
+.information-panel a:hover {
+  text-decoration: underline;
+}

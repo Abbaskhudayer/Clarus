@@ -15,6 +15,21 @@ export function HorizontalScrollArea({ children, className, label, scrollRef, on
   const [hasLeft, setHasLeft] = useState(false);
   const [hasRight, setHasRight] = useState(false);
   const [hasScrolled, setHasScrolled] = useState(false);
+  const [hasAnimated, setHasAnimated] = useState(false);
+  const areaRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area || !hasRight || hasAnimated || hasScrolled) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setHasAnimated(true);
+        observer.disconnect();
+      }
+    }, { threshold: 0.1 });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [hasRight, hasAnimated, hasScrolled]);
 
   useEffect(() => {
     const element = localRef.current;
@@ -31,8 +46,8 @@ export function HorizontalScrollArea({ children, className, label, scrollRef, on
   }, [children]);
 
   return (
-    <div className="horizontal-scroll-area">
-      {hasRight && !hasScrolled && <p className="horizontal-scroll-area__hint">Svep i sidled för att se mer <span aria-hidden="true">→</span></p>}
+    <div ref={areaRef} className="horizontal-scroll-area">
+      {hasRight && !hasScrolled && <p className="horizontal-scroll-area__hint">Svep i sidled för att se mer <span className={hasAnimated ? "horizontal-scroll-area__arrow horizontal-scroll-area__arrow--animate" : "horizontal-scroll-area__arrow"} aria-hidden="true">→</span></p>}
       <div className={`horizontal-scroll-area__frame${hasLeft ? " horizontal-scroll-area__frame--left" : ""}${hasRight ? " horizontal-scroll-area__frame--right" : ""}`}>
         <div
           ref={(element) => { localRef.current = element; if (scrollRef) scrollRef.current = element; }}

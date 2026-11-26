@@ -1,11 +1,11 @@
 ﻿import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
 
 import { OverviewHeader } from "../features/overview/OverviewHeader";
 import { ForecastScoreCard } from "../features/overview/ForecastScoreCard";
 import { AccuracyHistoryChart } from "../features/accuracy-history/AccuracyHistoryChart";
 import { ForecastObservationTable } from "../features/overview/ForecastObservationTable";
+import { InformationPanel } from "../shared/components/InformationPanel";
 
 import { weatherQueries } from "../shared/api/weatherQueries";
 
@@ -169,21 +169,7 @@ export function OverviewPage() {
         onRetry={retry}
       />
 
-      <aside className="overview-method" aria-label="Metod">
-        <p>
-          <strong>Metod:</strong> Clarus jämför prognoser mot observerat väder
-          och ger varje prognoskälla ett betyg mellan 0 och 10.{" "}
-          <Link to="/metod">Läs mer om metoden</Link>
-        </p>
-      </aside>
-
-      <footer className="overview-footer">
-        <p>
-          Prognosdata: SMHI SNOW, MET Norway och DWD ICON via Open-Meteo.
-          Observationer: SMHI.{" "}
-          <Link to="/datakallor">Läs mer om datakällorna</Link>
-        </p>
-      </footer>
+      <InformationPanel />
     </div>
   );
 }
