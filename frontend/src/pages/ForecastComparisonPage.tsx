@@ -83,6 +83,9 @@ export function ForecastComparisonPage() {
       : null;
 
   const displayedDate = comparisonDate || latestAvailableDate;
+  const formattedDate = displayedDate
+    ? new Intl.DateTimeFormat("sv-SE", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${displayedDate}T12:00:00Z`))
+    : "Välj datum";
 
   const retry = () => {
     void queryClient.invalidateQueries({ queryKey: ["weather"] });
@@ -207,9 +210,11 @@ export function ForecastComparisonPage() {
                 <rect x="3" y="5" width="18" height="16" rx="2" />
                 <path d="M7 3v4M17 3v4M3 10h18" />
               </svg>
+              <span className="forecast-comparison-control__date-value" aria-hidden="true">{formattedDate}</span>
               <input
                 type="date"
                 name="comparisonDate"
+                aria-label="Välj väderdag"
                 value={displayedDate}
                 max={latestAvailableDate || undefined}
                 disabled={!latestAvailableDate}
@@ -227,6 +232,9 @@ export function ForecastComparisonPage() {
                   setComparisonDate(selectedDate);
                 }}
               />
+              <svg className="forecast-comparison-control__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m7 10 5 5 5-5" />
+              </svg>
             </label>
           </div>
         </div>

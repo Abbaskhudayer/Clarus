@@ -559,52 +559,6 @@
   text-decoration: underline;
 }
 
-/* Metodinformation */
-.overview-method {
-  margin-top: 24px;
-  padding: 16px 18px;
-  background-color: var(--color-background-page);
-  border: 1px solid var(--color-border-sidebar);
-  border-radius: 15px;
-}
-
-.overview-method p {
-  color: var(--color-text-secondary);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-}
-
-.overview-method strong {
-  color: var(--color-text-primary);
-  font-weight: 700;
-}
-
-.overview-method a {
-  color: var(--color-action-primary);
-  text-decoration: none;
-}
-
-.overview-method a:hover {
-  text-decoration: underline;
-}
-
-/* Sidfot med datakällor */
-.overview-footer {
-  margin-top: 16px;
-  color: var(--color-text-secondary);
-  font-size: 0.75rem;
-  line-height: 1.5;
-}
-
-.overview-footer a {
-  color: var(--color-action-primary);
-  text-decoration: none;
-}
-
-.overview-footer a:hover {
-  text-decoration: underline;
-}
-
 /* Laddning och fel */
 .overview-message {
   display: flex;

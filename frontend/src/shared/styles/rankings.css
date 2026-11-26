@@ -365,32 +365,6 @@
   font-size: 0.6875rem;
 }
 
-/* Metod och datakällor */
-.rankings-footer {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 16px 24px;
-  margin-top: 21px;
-  padding-bottom: 18px;
-  color: var(--color-text-secondary);
-  font-size: 0.6875rem;
-}
-
-.rankings-footer p:last-child {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.rankings-footer a {
-  color: var(--color-action-primary);
-  text-decoration: none;
-}
-
-.rankings-footer a:hover {
-  text-decoration: underline;
-}
-
 /* Laddning, fel och tomma resultat */
 .rankings-message {
   display: flex;

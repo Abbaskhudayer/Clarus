@@ -6,6 +6,25 @@
   display: none;
 }
 
+.horizontal-scroll-area__arrow {
+  display: inline-block;
+}
+
+.horizontal-scroll-area__arrow--animate {
+  animation: scroll-arrow-nudge 800ms ease-in-out 2;
+}
+
+@keyframes scroll-arrow-nudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .horizontal-scroll-area__arrow--animate {
+    animation: none;
+  }
+}
+
 .horizontal-scroll-area__frame {
   position: relative;
   min-width: 0;

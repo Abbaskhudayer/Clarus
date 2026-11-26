@@ -163,11 +163,22 @@ function getPreferredTime(
     ),
   );
 
-  return (
-    hourlyTimes[hourlyTimes.length - 1] ??
-    availableTimes[availableTimes.length - 1] ??
-    null
-  );
+  if (hourlyTimes.length === 0) return availableTimes[availableTimes.length - 1] ?? null;
+  const candidates = hourlyTimes;
+
+  const currentTime = timeFormatter.format(new Date());
+  const [currentHour, currentMinute] = currentTime.split(":").map(Number);
+  const currentMinutes = currentHour * 60 + currentMinute;
+
+  return candidates.reduce((closest, time) => {
+    const [hour, minute] = formatTime(time).split(":").map(Number);
+    const [closestHour, closestMinute] = formatTime(closest).split(":").map(Number);
+    const distance = Math.abs(hour * 60 + minute - currentMinutes);
+    const closestDistance = Math.abs(closestHour * 60 + closestMinute - currentMinutes);
+    return distance < closestDistance || (distance === closestDistance && time > closest)
+      ? time
+      : closest;
+  });
 }
 
 export function ForecastObservationTable({
