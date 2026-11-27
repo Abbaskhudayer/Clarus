@@ -1,5 +1,6 @@
 using System.Net;
 using Clarus.Application.DataCollection;
+using Clarus.Application.Evaluation;
 using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Interfaces.WeatherApis;
 using Clarus.Infrastructure.Configuration;
@@ -159,6 +160,14 @@ builder.Services.AddSingleton<
     IObservationRepository,
     MongoObservationRepository>();
 
+builder.Services.AddSingleton<
+    IForecastAccuracyRepository,
+    MongoForecastAccuracyRepository>();
+
+builder.Services.AddSingleton<
+    IForecastComparisonRepository,
+    MongoForecastComparisonRepository>();
+
 builder.Services.AddSingleton<MongoDbIndexInitializer>();
 
 // Registrerar SMHI som första prognoskälla
@@ -225,6 +234,11 @@ builder.Services.AddTransient<
     SmhiObservationMapper>();
 
 builder.Services.AddTransient<CollectObservationsService>();
+builder.Services.AddTransient<ForecastObservationMatchingService>();
+builder.Services.AddSingleton<ForecastAccuracyScoringService>();
+builder.Services.AddTransient<AccuracyHistoryService>();
+builder.Services.AddTransient<ForecastComparisonService>();
+builder.Services.AddTransient<ForecastEvaluationService>();
 
 // Delad konfiguration och tidsinformation
 builder.Services.AddSingleton<IReadOnlyList<WeatherLocationOptions>>(
@@ -240,9 +254,10 @@ builder.Services.AddSingleton<TimeProvider>(
 builder.Services.AddSingleton(
     TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm"));
 
-// Registrerar insamlingsjobben
+// Registrerar insamlings- och utvärderingsjobben
 builder.Services.AddSingleton<CollectForecastsJob>();
 builder.Services.AddSingleton<CollectObservationsJob>();
+builder.Services.AddSingleton<ForecastEvaluationJob>();
 
 // Lokal schemaläggning används när inget annat körläge har valts
 if (!runOnce && !runAsContainerJob)
@@ -352,10 +367,14 @@ if (runOnce || runAsContainerJob)
     }
     else
     {
-        // Kör observationsinsamlingen direkt och avslutar processen
+        // Kör observationsinsamling och utvärdering direkt före avslut
         var result = await host.Services
             .GetRequiredService<CollectObservationsJob>()
             .RunAsync();
+
+        await host.Services
+            .GetRequiredService<ForecastEvaluationJob>()
+            .RunAfterCollectionAsync(result);
 
         if (result.Failed > 0)
         {

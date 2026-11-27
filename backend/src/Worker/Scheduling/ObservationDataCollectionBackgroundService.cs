@@ -7,6 +7,7 @@ namespace Clarus.Worker.Scheduling;
 public class ObservationDataCollectionBackgroundService : BackgroundService
 {
     private readonly CollectObservationsJob _observationJob;
+    private readonly ForecastEvaluationJob _evaluationJob;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ObservationDataCollectionBackgroundService>
         _logger;
@@ -14,11 +15,13 @@ public class ObservationDataCollectionBackgroundService : BackgroundService
 
     public ObservationDataCollectionBackgroundService(
         CollectObservationsJob observationJob,
+        ForecastEvaluationJob evaluationJob,
         TimeProvider timeProvider,
         IConfiguration configuration,
         ILogger<ObservationDataCollectionBackgroundService> logger)
     {
         _observationJob = observationJob;
+        _evaluationJob = evaluationJob;
         _timeProvider = timeProvider;
         _logger = logger;
         _observationTimeUtc = GetObservationTimeUtc(configuration);
@@ -99,6 +102,10 @@ public class ObservationDataCollectionBackgroundService : BackgroundService
                     "Starting scheduled observation collection.");
 
                 var result = await _observationJob.RunAsync(
+                    stoppingToken);
+
+                await _evaluationJob.RunAfterCollectionAsync(
+                    result,
                     stoppingToken);
 
                 if (result.Failed > 0)
