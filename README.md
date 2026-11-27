@@ -50,7 +50,7 @@ The application automatically collects weather forecasts from multiple sources a
 
 Clarus separates data collection, business logic, persistence, API communication and presentation.
 
-The Worker collects weather data from external APIs and stores it in MongoDB. The Web API retrieves and evaluates the stored data and provides the results to the React frontend.
+The Worker collects weather data from external APIs, stores it in MongoDB, and publishes evaluated results after complete observation collection. The Web API reads those results and provides them to the React frontend, with the previous calculation path available during the transition.
 
 ### Project Structure
 
@@ -82,7 +82,7 @@ Clarus/
 | Application | Data collection and evaluation logic |
 | Infrastructure | External API integrations and database persistence |
 | WebApi | REST API and access to evaluation results |
-| Worker | Automated and scheduled data collection |
+| Worker | Scheduled data collection and publication of evaluation results |
 | Frontend | Presentation and visualization of results |
 
 ### Data Storage
@@ -90,6 +90,8 @@ Clarus/
 MongoDB stores original API responses, forecast snapshots and weather observations.
 
 Original responses are preserved separately from structured weather data, allowing the evaluation methodology to be adjusted without losing the original data.
+
+After complete observation collection, the Worker saves comparisons and rolling 30-day accuracy results for all seven forecast horizons. A publication marker makes each completed result set available to the Web API. Historical results can be rebuilt from existing MongoDB data with a manual backfill run, without calling weather APIs or changing the original data. When a requested result has not been published, the API logs a warning and uses the previous calculation path. Set `Evaluation:UsePrecomputedResults=false` in the Web API configuration to use that path explicitly.
 
 ## Data Sources
 
@@ -222,6 +224,8 @@ Collect observations:
 ```bash
 dotnet run --project backend/src/Worker -- --run-once true --WeatherDataCollection:Job observations
 ```
+
+Historical backfill is a separate manual run using `WeatherDataCollection:Job=backfill`, `run-once=true`, `Backfill:FirstDate` and `Backfill:LastDate` (`yyyy-MM-dd`). `Backfill:Locations` optionally selects configured locations by comma-separated name. Verify the selected database before running it; production backfill requires separate approval.
 
 ### Run the Frontend
 
@@ -378,7 +382,7 @@ Applikationen samlar automatiskt in väderprognoser från flera källor och jäm
 
 Clarus separerar datainsamling, affärslogik, datalagring, API-kommunikation och presentation.
 
-Workern samlar in väderdata från externa API:er och lagrar dessa i MongoDB. Web API hämtar och utvärderar lagrade data och tillhandahåller resultaten till React-frontenden.
+Workern samlar in väderdata från externa API:er, lagrar dem i MongoDB och publicerar utvärderingsresultat efter komplett observationsinsamling. Web API läser dessa resultat och tillhandahåller dem till React-frontenden, med den tidigare beräkningsvägen kvar under övergången.
 
 ### Projektstruktur
 
@@ -410,7 +414,7 @@ Clarus/
 | Application | Datainsamling och utvärderingslogik |
 | Infrastructure | Externa API-integrationer och datalagring |
 | WebApi | REST API och tillgång till utvärderingsresultat |
-| Worker | Automatisk och schemalagd datainsamling |
+| Worker | Schemalagd datainsamling och publicering av utvärderingsresultat |
 | Frontend | Presentation och visualisering av resultat |
 
 ### Datalagring
@@ -418,6 +422,8 @@ Clarus/
 MongoDB lagrar ursprungliga API-svar, prognosögonblicksbilder och väderobservationer.
 
 Ursprungliga svar bevaras separat från strukturerade väderdata, vilket gör det möjligt att ändra utvärderingsmetoden utan att förlora ursprungliga data.
+
+Efter en komplett observationsinsamling sparar Workern jämförelser och rullande 30-dagarsbetyg för alla sju prognoshorisonter. En publiceringsmarkör gör varje färdigt resultat tillgängligt för Web API. Historiska resultat kan räknas om från befintliga MongoDB-data genom en manuell backfill, utan nya väder-API-anrop eller ändringar av rådata. Om ett efterfrågat resultat ännu inte har publicerats loggar API:t en varning och använder den tidigare beräkningsvägen. Sätt `Evaluation:UsePrecomputedResults=false` i Web API:s konfiguration för att välja den vägen uttryckligen.
 
 ## Datakällor
 
@@ -550,6 +556,8 @@ Samla in observationer:
 ```bash
 dotnet run --project backend/src/Worker -- --run-once true --WeatherDataCollection:Job observations
 ```
+
+Historisk backfill körs separat och manuellt med `WeatherDataCollection:Job=backfill`, `run-once=true`, `Backfill:FirstDate` och `Backfill:LastDate` (`yyyy-MM-dd`). `Backfill:Locations` kan välja konfigurerade orter med kommaseparerade namn. Kontrollera vald databas före körning; backfill mot produktion kräver separat godkännande.
 
 ### Starta frontend
 
