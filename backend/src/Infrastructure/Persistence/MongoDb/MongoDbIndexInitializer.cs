@@ -3,7 +3,7 @@ using MongoDB.Driver;
 
 namespace Clarus.Infrastructure.Persistence.MongoDb;
 
-// Skapar index för rådata, prognossnapshots och observationer
+// Skapar index för rådata, prognossnapshots, observationer och utvärderingsresultat
 public class MongoDbIndexInitializer
 {
     private readonly IMongoCollection<RawWeatherApiResponseDocument>
@@ -14,6 +14,12 @@ public class MongoDbIndexInitializer
 
     private readonly IMongoCollection<WeatherObservationDocument>
         _weatherObservations;
+
+    private readonly IMongoCollection<ForecastAccuracyDocument>
+        _forecastAccuracy;
+
+    private readonly IMongoCollection<ForecastComparisonDocument>
+        _forecastComparisons;
 
     public MongoDbIndexInitializer(ClarusMongoDatabase database)
     {
@@ -30,6 +36,14 @@ public class MongoDbIndexInitializer
         _weatherObservations =
             database.GetCollection<WeatherObservationDocument>(
                 WeatherObservationDocument.CollectionName);
+
+        _forecastAccuracy =
+            database.GetCollection<ForecastAccuracyDocument>(
+                ForecastAccuracyDocument.CollectionName);
+
+        _forecastComparisons =
+            database.GetCollection<ForecastComparisonDocument>(
+                ForecastComparisonDocument.CollectionName);
     }
 
     // Skapar index för effektiva sökningar och bevarad dataintegritet
@@ -41,6 +55,8 @@ public class MongoDbIndexInitializer
         await CreateForecastSnapshotIndexesAsync(cancellationToken);
 
         await CreateObservationIndexesAsync(cancellationToken);
+        await CreateAccuracyIndexesAsync(cancellationToken);
+        await CreateComparisonIndexesAsync(cancellationToken);
     }
 
     // Behåller indexet för den befintliga rådatalagringen
@@ -119,6 +135,55 @@ public class MongoDbIndexInitializer
             });
 
         await _weatherObservations.Indexes.CreateOneAsync(
+            index,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task CreateAccuracyIndexesAsync(
+        CancellationToken cancellationToken)
+    {
+        var keys = Builders<ForecastAccuracyDocument>.IndexKeys
+            .Ascending(x => x.LocationName)
+            .Ascending(x => x.StationId)
+            .Ascending(x => x.WindowEndDate)
+            .Ascending(x => x.Revision);
+
+        var index = new CreateIndexModel<ForecastAccuracyDocument>(
+            keys,
+            new CreateIndexOptions<ForecastAccuracyDocument>
+            {
+                Name = "ux_location_station_windowEndDate_revision",
+                Unique = true,
+                PartialFilterExpression =
+                    Builders<ForecastAccuracyDocument>.Filter.Eq(
+                        x => x.DocumentType,
+                        ForecastAccuracyDocument.ResultType)
+            });
+
+        await _forecastAccuracy.Indexes.CreateOneAsync(
+            index,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task CreateComparisonIndexesAsync(
+        CancellationToken cancellationToken)
+    {
+        var keys = Builders<ForecastComparisonDocument>.IndexKeys
+            .Ascending(x => x.LocationName)
+            .Ascending(x => x.StationId)
+            .Ascending(x => x.WeatherDate)
+            .Ascending(x => x.ForecastHorizonDays)
+            .Ascending(x => x.Revision);
+
+        var index = new CreateIndexModel<ForecastComparisonDocument>(
+            keys,
+            new CreateIndexOptions
+            {
+                Name = "ux_location_station_weatherDate_horizon_revision",
+                Unique = true
+            });
+
+        await _forecastComparisons.Indexes.CreateOneAsync(
             index,
             cancellationToken: cancellationToken);
     }
