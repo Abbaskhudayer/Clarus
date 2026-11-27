@@ -16,6 +16,8 @@ public class ForecastEvaluationJob
     private readonly TimeZoneInfo _timeZone;
     private readonly ILogger<ForecastEvaluationJob> _logger;
 
+    public IReadOnlyList<ForecastEvaluationLocation> Locations => _locations;
+
     public ForecastEvaluationJob(
         ForecastEvaluationService evaluationService,
         IReadOnlyList<WeatherLocationOptions> locations,

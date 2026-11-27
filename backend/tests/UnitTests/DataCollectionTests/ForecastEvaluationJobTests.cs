@@ -5,12 +5,80 @@ using Clarus.Domain.Forecasts;
 using Clarus.Domain.Observations;
 using Clarus.Infrastructure.Configuration;
 using Clarus.Worker.Jobs;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Clarus.UnitTests.DataCollectionTests;
 
 public class ForecastEvaluationJobTests
 {
+    [Fact]
+    public async Task BackfillAsync_ProcessesHistoricalBatchesAndCanRepeat()
+    {
+        var forecasts = new EmptyForecastRepository();
+        var observations = new EmptyObservationRepository();
+        var accuracy = new MemoryAccuracyRepository();
+        var comparisons = new MemoryComparisonRepository();
+        var timeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm");
+        var timeProvider = new FixedTimeProvider(
+            new DateTimeOffset(2026, 11, 27, 12, 0, 0, TimeSpan.Zero));
+        var matching = new ForecastObservationMatchingService(
+            forecasts, observations, timeZone);
+        var evaluation = new ForecastEvaluationService(
+            matching,
+            new AccuracyHistoryService(
+                matching, new ForecastAccuracyScoringService(),
+                timeProvider, timeZone),
+            new ForecastComparisonService(matching, timeProvider, timeZone),
+            accuracy, comparisons, timeProvider);
+
+        var locations = new[]
+        {
+            new WeatherLocationOptions
+            {
+                Name = "Malmö", Latitude = 55.605, Longitude = 13.0038
+            }
+        };
+        var stations = new[]
+        {
+            new SmhiObservationStationOptions
+            {
+                Name = "Malmö", StationId = "52350",
+                Latitude = 55.5715, Longitude = 13.0708
+            }
+        };
+        var evaluationJob = new ForecastEvaluationJob(
+            evaluation, locations, stations, timeProvider, timeZone,
+            NullLogger<ForecastEvaluationJob>.Instance);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Backfill:FirstDate"] = "2026-11-01",
+                ["Backfill:LastDate"] = "2026-11-08",
+                ["Backfill:Locations"] = "malmö"
+            })
+            .Build();
+        var backfill = new ForecastBackfillJob(
+            evaluation, evaluationJob, timeProvider, timeZone,
+            configuration, NullLogger<ForecastBackfillJob>.Instance);
+
+        await backfill.RunAsync();
+
+        var publication = await accuracy.GetPublicationAsync("Malmö", "52350");
+        Assert.NotNull(publication);
+        Assert.Equal(8, publication.ComparisonRevisions.Count);
+        Assert.Equal(26, publication.AccuracyRevisions.Count);
+        Assert.Equal(8 * 7, comparisons.StagedCount);
+        Assert.Equal(26, accuracy.StagedCount);
+
+        await backfill.RunAsync();
+
+        Assert.Equal(publication.Revision,
+            (await accuracy.GetPublicationAsync("Malmö", "52350"))!.Revision);
+        Assert.Equal(8 * 7, comparisons.StagedCount);
+        Assert.Equal(26, accuracy.StagedCount);
+    }
+
     [Fact]
     public async Task RunAfterCollectionAsync_RequiresCompleteCollectionAndUsesSwedishDate()
     {

@@ -25,10 +25,16 @@ var collectionJob = (
     builder.Configuration["WeatherDataCollection:Job"]
     ?? "forecasts").Trim().ToLowerInvariant();
 
-if (collectionJob is not ("forecasts" or "observations"))
+if (collectionJob is not ("forecasts" or "observations" or "backfill"))
 {
     throw new InvalidOperationException(
-        "WeatherDataCollection:Job must be forecasts or observations.");
+        "WeatherDataCollection:Job must be forecasts, observations or backfill.");
+}
+
+if (collectionJob == "backfill" && (!runOnce || runAsContainerJob))
+{
+    throw new InvalidOperationException(
+        "Backfill requires run-once and cannot run as a container job.");
 }
 
 // Läser MongoDB-inställningarna från konfigurationen, exempelvis User Secrets lokalt
@@ -258,6 +264,7 @@ builder.Services.AddSingleton(
 builder.Services.AddSingleton<CollectForecastsJob>();
 builder.Services.AddSingleton<CollectObservationsJob>();
 builder.Services.AddSingleton<ForecastEvaluationJob>();
+builder.Services.AddSingleton<ForecastBackfillJob>();
 
 // Lokal schemaläggning används när inget annat körläge har valts
 if (!runOnce && !runAsContainerJob)
@@ -308,7 +315,7 @@ if (runAsContainerJob && !runOnce)
             return;
         }
     }
-    else
+    else if (collectionJob == "observations")
     {
         var observationTimeUtc =
             ObservationDataCollectionBackgroundService
@@ -365,7 +372,7 @@ if (runOnce || runAsContainerJob)
             result.Succeeded,
             result.Skipped);
     }
-    else
+    else if (collectionJob == "observations")
     {
         // Kör observationsinsamling och utvärdering direkt före avslut
         var result = await host.Services
@@ -386,6 +393,12 @@ if (runOnce || runAsContainerJob)
             "Observation worker completed successfully. Collected: {Succeeded}, Skipped: {Skipped}.",
             result.Succeeded,
             result.Skipped);
+    }
+    else
+    {
+        await host.Services
+            .GetRequiredService<ForecastBackfillJob>()
+            .RunAsync();
     }
 }
 else
