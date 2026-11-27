@@ -223,6 +223,26 @@ public class SourceRankingServiceTests
                 cancellation.Token));
     }
 
+    [Fact]
+    public void RankAccuracyResults_ExplicitDate_RanksAllSevenHorizons()
+    {
+        var (service, _, _) = CreateContext();
+        var date = new DateOnly(2025, 5, 12);
+        var accuracy = new ForecastAccuracyScoringService().Calculate(
+            [], LocationName, StationId, date);
+
+        var rankings = service.RankAccuracyResults(
+            accuracy, LocationName, StationId);
+
+        Assert.Equal(7, rankings.Count);
+        Assert.All(rankings, result =>
+        {
+            Assert.Equal(date, result.LastObservationDate);
+            Assert.Equal(3, result.Rankings.Count);
+            Assert.All(result.Rankings, entry => Assert.Null(entry.Rank));
+        });
+    }
+
     private static (
         SourceRankingService Service,
         FakeForecastRepository Forecasts,

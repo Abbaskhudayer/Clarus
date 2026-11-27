@@ -98,6 +98,31 @@ public class ForecastComparisonService
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        return SelectComparisons(matches, horizonDays, selectedDate, cancellationToken);
+    }
+
+    // Väljer jämförelser ur ett redan matchat underlag för en svensk väderdag
+    public (DateOnly Date, IReadOnlyList<ForecastObservationMatch> Matches)
+        SelectComparisons(
+            IReadOnlyList<ForecastObservationMatch> matches,
+            int horizonDays,
+            DateOnly selectedDate,
+            CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(matches);
+
+        if (horizonDays is < MinForecastHorizonDays or > MaxForecastHorizonDays)
+        {
+            throw new ArgumentOutOfRangeException(nameof(horizonDays));
+        }
+
+        if (selectedDate == default)
+        {
+            throw new ArgumentException("Comparison date is required.", nameof(selectedDate));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
         // Nederbördsperioder hör till dagen då perioden börjar
         var selectedMatches = matches
             .Where(match =>
