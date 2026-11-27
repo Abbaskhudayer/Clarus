@@ -144,6 +144,23 @@ public class ForecastEvaluationJobTests
         Assert.Equal(21, Assert.Single(saved).Results.Count);
         Assert.Equal(7, comparisons.StagedCount);
 
+        var reader = new PublishedEvaluationReader(
+            accuracy, comparisons, timeProvider, timeZone);
+        Assert.NotNull(await reader.GetAccuracyAsync(
+            "Malmö", "52350", weatherDate, CancellationToken.None));
+        Assert.NotNull(await reader.GetComparisonAsync(
+            "Malmö", "52350", weatherDate, 7, CancellationToken.None));
+        var savedRange = await reader.GetAccuracyRangeAsync(
+            "Malmö", "52350", weatherDate, weatherDate,
+            CancellationToken.None);
+        Assert.Equal(saved[0].Results, Assert.Single(savedRange!).Results);
+        Assert.Null(await reader.GetAccuracyAsync(
+            "Malmö", "52350", weatherDate.AddDays(-1),
+            CancellationToken.None));
+        Assert.Null(await reader.GetAccuracyRangeAsync(
+            "Malmö", "52350", weatherDate.AddDays(-1), weatherDate,
+            CancellationToken.None));
+
         Assert.True(await job.RunAfterCollectionAsync((3, 0, 0)));
         Assert.Equal(publication.Revision,
             (await accuracy.GetPublicationAsync("Malmö", "52350"))!.Revision);
