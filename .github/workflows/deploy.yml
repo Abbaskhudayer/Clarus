@@ -209,11 +209,111 @@ jobs:
               --output /dev/null
           }
 
+          # Kontrollerar svar och kontrakt med samma retry som hälsokontrollerna
+          check_result() {
+            local path="$1"
+            local label="$2"
+            local filter="$3"
+            local location="$4"
+            local body
+
+            if ! body=$(curl --fail --silent --show-error \
+              --retry 10 --retry-all-errors \
+              --retry-delay 10 --max-time 30 \
+              "$API_URL$path"); then
+              echo "::error::HTTP-kontroll misslyckades: $path ($label)"
+              return 1
+            fi
+
+            if ! jq -e --arg location "$location" "$filter" <<< "$body" > /dev/null; then
+              echo "::error::Kontraktskontroll misslyckades: $path ($label)"
+              return 1
+            fi
+          }
+
+          # Verifierar resultatens struktur för båda orterna
+          verify_results() {
+            local location encoded
+
+            for location in Malmö Helsingborg; do
+              if [[ "$location" == Malmö ]]; then
+                encoded='Malm%C3%B6'
+              else
+                encoded='Helsingborg'
+              fi
+
+              check_result "/api/rankings?location=$encoded&horizonDays=1" \
+                "ranking $location" \
+                '.location == $location and (.stationId | type == "string") and
+                 .horizonDays == 1 and
+                 (.firstObservationDate | type == "string") and
+                 (.lastObservationDate | type == "string") and
+                 (.rankings | type == "array" and length == 3 and
+                  ([.[].sourceKey] | sort == ["dwd-icon","met-norway","smhi-snow"]) and
+                  all(.[]; (.rank == null or (.rank | type == "number")) and
+                    (.totalScore == null or (.totalScore | type == "number")) and
+                    (.temperature | type == "object") and
+                    (.wind | type == "object") and
+                    (.precipitation | type == "object")))' \
+                "$location" || return 1
+
+              check_result "/api/rankings/all?location=$encoded" \
+                "alla horisonter $location" \
+                'type == "array" and length == 7 and
+                 ([.[].horizonDays] == [1,2,3,4,5,6,7]) and
+                 all(.[]; .location == $location and
+                   (.stationId | type == "string") and
+                   (.firstObservationDate | type == "string") and
+                   (.lastObservationDate | type == "string") and
+                   (.rankings | type == "array" and length == 3 and
+                    ([.[].sourceKey] | sort == ["dwd-icon","met-norway","smhi-snow"])))' \
+                "$location" || return 1
+
+              check_result "/api/history?location=$encoded&horizonDays=1&days=30" \
+                "30-dagarshistorik $location" \
+                '.location == $location and (.stationId | type == "string") and
+                 .horizonDays == 1 and
+                 .rollingWindowDays == 30 and
+                 (.firstDate | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and
+                 (.lastDate | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and
+                 .firstDate <= .lastDate and
+                 ((.lastDate + "T00:00:00Z" | fromdateiso8601) -
+                  (.firstDate + "T00:00:00Z" | fromdateiso8601) == 29 * 86400) and
+                 (.points | type == "array" and length == 90 and
+                  all(.[]; (.windowEndDate | type == "string") and
+                    (.sourceKey == "dwd-icon" or .sourceKey == "met-norway" or .sourceKey == "smhi-snow") and
+                    (.totalScore == null or (.totalScore | type == "number")) and
+                    (.temperatureComparisonCount | type == "number") and
+                    (.windComparisonCount | type == "number") and
+                    (.precipitationComparisonCount | type == "number")) and
+                  ([.[].sourceKey] | unique == ["dwd-icon","met-norway","smhi-snow"]))' \
+                "$location" || return 1
+
+              check_result "/api/comparisons?location=$encoded&horizonDays=1" \
+                "jämförelser $location" \
+                '.location == $location and (.stationId | type == "string") and
+                 .horizonDays == 1 and
+                 (.date | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and
+                 (.comparisons | type == "array" and
+                  all(.[]; (.sourceKey | type == "string") and
+                    (.parameterId == 1 or .parameterId == 4 or .parameterId == 7) and
+                    (.unit | type == "string") and
+                    (.forecastRetrievedAtUtc | type == "string") and
+                    (.observedAtUtc | type == "string") and
+                    (.intervalStartUtc == null or (.intervalStartUtc | type == "string")) and
+                    (.forecastValue | type == "number") and
+                    (.observedValue | type == "number") and
+                    (.deviation | type == "number")))' \
+                "$location" || return 1
+            done
+          }
+
           # Verifierar backend och databasanslutning
           verify_backend() {
             check_url "$API_URL/health" || return 1
             check_url "$API_URL/health/mongodb" || return 1
-            check_url "$API_URL/api/locations"
+            check_url "$API_URL/api/locations" || return 1
+            verify_results
           }
 
           # Verifierar startsidan och direktnavigering till undersidor
