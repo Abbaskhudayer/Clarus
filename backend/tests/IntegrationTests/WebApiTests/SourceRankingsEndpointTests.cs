@@ -1,12 +1,16 @@
 using System.Net;
 using System.Text.Json;
 using Clarus.Application.Interfaces.Persistence;
+using Clarus.Application.Evaluation;
+using Clarus.Application.Models;
 using Clarus.Domain.Forecasts;
 using Clarus.Domain.Observations;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.Hosting;
 using MongoDB.Driver;
 
 namespace Clarus.IntegrationTests.WebApiTests;
@@ -21,6 +25,69 @@ public class SourceRankingsEndpointTests
         WebApplicationFactory<Program> factory)
     {
         _factory = factory;
+    }
+
+    [Fact]
+    public async Task GetRankings_UsesPublishedResultsWithoutReadingRawHistory()
+    {
+        using var factory = CreateFactory(
+            simulateDatabaseFailure: true, usePrecomputed: true);
+        using var client = CreateClient(factory);
+
+        using var response = await client.GetAsync(
+            "/api/rankings?location=Malm%C3%B6&horizonDays=1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync());
+        Assert.Equal(3, document.RootElement.GetProperty("rankings").GetArrayLength());
+
+        using var history = await client.GetAsync(
+            "/api/history?location=Malm%C3%B6&horizonDays=1&days=7");
+        Assert.Equal(HttpStatusCode.OK, history.StatusCode);
+        using var historyJson = JsonDocument.Parse(
+            await history.Content.ReadAsStringAsync());
+        Assert.Equal(21, historyJson.RootElement.GetProperty("points").GetArrayLength());
+
+        using var comparisons = await client.GetAsync(
+            "/api/comparisons?location=Malm%C3%B6&horizonDays=1");
+        Assert.Equal(HttpStatusCode.OK, comparisons.StatusCode);
+        using var comparisonJson = JsonDocument.Parse(
+            await comparisons.Content.ReadAsStringAsync());
+        Assert.Equal(0, comparisonJson.RootElement.GetProperty("comparisons").GetArrayLength());
+
+        // Jämför de publicerade svaren med den tidigare beräkningsvägen.
+        using var legacyFactory = CreateFactory();
+        using var legacyClient = CreateClient(legacyFactory);
+        foreach (var path in new[]
+        {
+            "/api/rankings?location=Malm%C3%B6&horizonDays=1",
+            "/api/rankings/all?location=Malm%C3%B6",
+            "/api/history?location=Malm%C3%B6&horizonDays=1&days=7",
+            "/api/comparisons?location=Malm%C3%B6&horizonDays=1"
+        })
+        {
+            using var publishedResponse = await client.GetAsync(path);
+            using var legacyResponse = await legacyClient.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, publishedResponse.StatusCode);
+            Assert.True(legacyResponse.StatusCode == HttpStatusCode.OK,
+                await legacyResponse.Content.ReadAsStringAsync());
+            Assert.Equal(await legacyResponse.Content.ReadAsStringAsync(),
+                await publishedResponse.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public async Task GetRankings_BrokenPublishedRevision_DoesNotFallBack()
+    {
+        using var factory = CreateFactory(
+            usePrecomputed: true, brokenPublishedRevision: true);
+        using var client = CreateClient(factory);
+
+        using var response = await client.GetAsync(
+            "/api/rankings?location=Malm%C3%B6&horizonDays=1");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
 
     [Theory]
@@ -210,14 +277,30 @@ public class SourceRankingsEndpointTests
 
     // Ersätter bara databasåtkomsten med kontrollerat testunderlag
     private WebApplicationFactory<Program> CreateFactory(
-        bool simulateDatabaseFailure = false)
+        bool simulateDatabaseFailure = false,
+        bool usePrecomputed = false,
+        bool brokenPublishedRevision = false)
     {
         return _factory.WithWebHostBuilder(builder =>
         {
+            builder.ConfigureLogging(logging => logging.ClearProviders());
+            if (usePrecomputed)
+            {
+                builder.UseSetting("Evaluation:UsePrecomputedResults", "true");
+            }
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IForecastRepository>();
                 services.RemoveAll<IObservationRepository>();
+                if (usePrecomputed)
+                {
+                    services.RemoveAll<IForecastAccuracyRepository>();
+                    services.AddSingleton<IForecastAccuracyRepository>(
+                        new PublishedAccuracyRepository(brokenPublishedRevision));
+                    services.RemoveAll<IForecastComparisonRepository>();
+                    services.AddSingleton<IForecastComparisonRepository>(
+                        new PublishedComparisonRepository());
+                }
 
                 services.AddSingleton<IForecastRepository>(
                     new FakeForecastRepository(simulateDatabaseFailure));
@@ -226,6 +309,76 @@ public class SourceRankingsEndpointTests
                     new FakeObservationRepository());
             });
         });
+    }
+
+    private sealed class PublishedAccuracyRepository : IForecastAccuracyRepository
+    {
+        private static readonly Guid Revision = Guid.NewGuid();
+        private readonly bool _broken;
+
+        public PublishedAccuracyRepository(bool broken) => _broken = broken;
+        private static DateOnly LatestDate => DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(TimeProvider.System.GetUtcNow(),
+                TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm")).DateTime)
+            .AddDays(-1);
+
+        public Task<EvaluationPublication?> GetPublicationAsync(
+            string locationName, string stationId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<EvaluationPublication?>(new EvaluationPublication(
+                locationName, stationId, Revision,
+                ForecastEvaluationService.MethodVersion,
+                Enumerable.Range(0, 30).ToDictionary(
+                    offset => LatestDate.AddDays(-offset),
+                    _ => Revision),
+                new Dictionary<DateOnly, Guid> { [LatestDate] = Revision }));
+
+        public Task<IReadOnlyList<ForecastAccuracySnapshot>> GetSnapshotsAsync(
+            string locationName, string stationId,
+            IReadOnlyDictionary<DateOnly, Guid> revisions,
+            CancellationToken cancellationToken = default)
+        {
+            if (_broken)
+            {
+                return Task.FromResult<IReadOnlyList<ForecastAccuracySnapshot>>([]);
+            }
+
+            IReadOnlyList<ForecastAccuracySnapshot> snapshots = revisions.Keys
+                .Select(date => new ForecastAccuracySnapshot(
+                    locationName, stationId, date, Revision,
+                    ForecastEvaluationService.MethodVersion,
+                    TimeProvider.System.GetUtcNow(),
+                    new ForecastAccuracyScoringService().Calculate(
+                        [], locationName, stationId, date)))
+                .ToArray();
+            return Task.FromResult(snapshots);
+        }
+
+        public Task StageAsync(ForecastAccuracySnapshot snapshot,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<bool> PublishAsync(EvaluationPublication publication,
+            Guid? expectedRevision,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class PublishedComparisonRepository : IForecastComparisonRepository
+    {
+        public Task<ForecastComparisonSnapshot?> GetSnapshotAsync(
+            string locationName, string stationId, DateOnly weatherDate,
+            int forecastHorizonDays, Guid revision,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<ForecastComparisonSnapshot?>(
+                new ForecastComparisonSnapshot(locationName, stationId,
+                    weatherDate, forecastHorizonDays, revision,
+                    ForecastEvaluationService.MethodVersion,
+                    TimeProvider.System.GetUtcNow(), []));
+
+        public Task StageAsync(ForecastComparisonSnapshot snapshot,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private static HttpClient CreateClient(

@@ -1,5 +1,6 @@
 ﻿using Clarus.Application.Evaluation;
 using Clarus.Infrastructure.Configuration;
+using Clarus.Application.Models;
 using Microsoft.AspNetCore.Mvc;
 using MongoDB.Driver;
 
@@ -16,12 +17,20 @@ public class ForecastComparisonsController : ControllerBase
         SmhiObservationStationOptions> _stationsByLocation;
 
     private readonly ForecastComparisonService _comparisonService;
+    private readonly Lazy<PublishedEvaluationReader> _published;
+    private readonly IConfiguration _configuration;
+    private readonly TimeProvider _timeProvider;
+    private readonly TimeZoneInfo _timeZone;
     private readonly ILogger<ForecastComparisonsController> _logger;
 
     public ForecastComparisonsController(
         IReadOnlyList<WeatherLocationOptions> locations,
         IReadOnlyList<SmhiObservationStationOptions> observationStations,
         ForecastComparisonService comparisonService,
+        Lazy<PublishedEvaluationReader> published,
+        IConfiguration configuration,
+        TimeProvider timeProvider,
+        TimeZoneInfo timeZone,
         ILogger<ForecastComparisonsController> logger)
     {
         _locations = locations
@@ -35,6 +44,10 @@ public class ForecastComparisonsController : ControllerBase
 
         _comparisonService = comparisonService
             ?? throw new ArgumentNullException(nameof(comparisonService));
+        _published = published;
+        _configuration = configuration;
+        _timeProvider = timeProvider;
+        _timeZone = timeZone;
 
         _logger = logger
             ?? throw new ArgumentNullException(nameof(logger));
@@ -98,16 +111,47 @@ public class ForecastComparisonsController : ControllerBase
 
         try
         {
-            var result = await _comparisonService.GetComparisonsAsync(
-                locationName,
-                station.StationId.Trim(),
-                selectedLocation.ToCoordinate(),
-                horizonDays.Value,
-                date,
-                cancellationToken);
+            var stationId = station.StationId.Trim();
+            var lastCompletedDate = DateOnly.FromDateTime(
+                TimeZoneInfo.ConvertTime(_timeProvider.GetUtcNow(),
+                    _timeZone).DateTime).AddDays(-1);
+            var selectedDate = date ?? lastCompletedDate;
+            if (selectedDate < DateOnly.MinValue.AddDays(7) ||
+                selectedDate > lastCompletedDate)
+            {
+                throw new ArgumentOutOfRangeException("observationDate",
+                    "Comparison date must be a completed Swedish calendar day.");
+            }
+
+            (DateOnly Date, IReadOnlyList<ForecastObservationMatch> Matches)? result = null;
+            var usePrecomputed = _configuration.GetValue(
+                "Evaluation:UsePrecomputedResults", false);
+            if (usePrecomputed)
+            {
+                var snapshot = await _published.Value.GetComparisonAsync(
+                    locationName, stationId, selectedDate, horizonDays.Value,
+                    cancellationToken);
+                if (snapshot is not null)
+                {
+                    result = (snapshot.WeatherDate, snapshot.Matches);
+                }
+            }
+
+            if (result is null)
+            {
+                if (usePrecomputed)
+                {
+                    _logger.LogWarning(
+                        "Precomputed comparisons unavailable for {Location} on {Date}; using legacy calculation.",
+                        locationName, selectedDate);
+                }
+                result = await _comparisonService.GetComparisonsAsync(
+                    locationName, stationId, selectedLocation.ToCoordinate(),
+                    horizonDays.Value, selectedDate, cancellationToken);
+            }
 
             // Avvikelsen är prognosvärdet minus det uppmätta värdet
-            var comparisons = result.Matches.Select(match =>
+            var comparisons = result.Value.Matches.Select(match =>
                 new ForecastComparisonEntryResponse(
                     match.SourceKey,
                     match.ParameterId,
@@ -131,7 +175,7 @@ public class ForecastComparisonsController : ControllerBase
                 locationName,
                 station.StationId.Trim(),
                 horizonDays.Value,
-                result.Date,
+                result.Value.Date,
                 comparisons));
         }
         catch (ArgumentOutOfRangeException exception)
@@ -149,6 +193,12 @@ public class ForecastComparisonsController : ControllerBase
 
             return Problem(
                 title: "Comparison data is temporarily unavailable.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (InvalidOperationException exception)
+        {
+            _logger.LogError(exception, "Published comparisons are inconsistent for {Location}.", locationName);
+            return Problem(title: "Comparison data is temporarily unavailable.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
     }

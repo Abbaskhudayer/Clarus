@@ -473,6 +473,28 @@ public class ForecastComparisonServiceTests
         Assert.Equal(0, observations.QueryCount);
     }
 
+    [Fact]
+    public async Task SelectComparisons_ExplicitHistoricalDate_PreservesMatches()
+    {
+        var (service, forecasts, observations) = CreateContext();
+        var date = LastCompleteDate.AddDays(-10);
+        AddCompleteDay(forecasts, observations, date);
+
+        var matchingService = new ForecastObservationMatchingService(
+            forecasts, observations, SwedishTimeZone);
+
+        var matches = await matchingService.GetMatchesAsync(
+            LocationName, StationId, Coordinate.Latitude,
+            Coordinate.Longitude, date, date);
+
+        var result = service.SelectComparisons(matches, 1, date);
+
+        Assert.Equal(date, result.Date);
+        Assert.NotEmpty(result.Matches);
+        Assert.All(result.Matches, match =>
+            Assert.Equal(1, match.ForecastHorizonDays));
+    }
+
     private static (
         ForecastComparisonService Service,
         FakeForecastRepository Forecasts,

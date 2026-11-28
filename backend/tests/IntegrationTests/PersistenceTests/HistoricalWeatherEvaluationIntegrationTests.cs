@@ -1,4 +1,6 @@
 using Clarus.Application.Evaluation;
+using Clarus.Application.Interfaces.Persistence;
+using Clarus.Application.Models;
 using Clarus.Domain.Forecasts;
 using Clarus.Domain.Locations;
 using Clarus.Domain.Observations;
@@ -61,6 +63,14 @@ public class HistoricalWeatherEvaluationIntegrationTests
         var observationCollection =
             database.GetCollection<WeatherObservationDocument>(
                 WeatherObservationDocument.CollectionName);
+
+        var accuracyCollection =
+            database.GetCollection<ForecastAccuracyDocument>(
+                ForecastAccuracyDocument.CollectionName);
+
+        var comparisonCollection =
+            database.GetCollection<ForecastComparisonDocument>(
+                ForecastComparisonDocument.CollectionName);
 
         try
         {
@@ -187,12 +197,194 @@ public class HistoricalWeatherEvaluationIntegrationTests
                     result.TotalScore.Value,
                     8);
             }
+
+            var accuracyRepository =
+                new MongoForecastAccuracyRepository(database);
+            var comparisonRepository =
+                new MongoForecastComparisonRepository(database);
+
+            var evaluationService = new ForecastEvaluationService(
+                matchingService,
+                new AccuracyHistoryService(
+                    matchingService, scoringService, TimeProvider.System, timeZone),
+                new ForecastComparisonService(
+                    matchingService, TimeProvider.System, timeZone),
+                accuracyRepository,
+                comparisonRepository,
+                TimeProvider.System);
+
+            var evaluationLocation = new ForecastEvaluationLocation(
+                LocationName, stationId, coordinate);
+
+            await evaluationService.EvaluateAsync(
+                [evaluationLocation],
+                ObservationDate,
+                ObservationDate,
+                ObservationDate.AddDays(1));
+
+            var firstPublication = await accuracyRepository.GetPublicationAsync(
+                LocationName, stationId);
+
+            Assert.NotNull(firstPublication);
+            Assert.Equal(2, firstPublication.AccuracyRevisions.Count);
+            Assert.Single(firstPublication.ComparisonRevisions);
+
+            var saved = await accuracyRepository.GetSnapshotsAsync(
+                LocationName,
+                stationId,
+                firstPublication.AccuracyRevisions);
+
+            Assert.Equal(2, saved.Count);
+
+            var savedForDate = Assert.Single(saved,
+                snapshot => snapshot.WindowEndDate == ObservationDate);
+
+            foreach (var original in results)
+            {
+                var stored = Assert.Single(savedForDate.Results, item =>
+                    item.SourceKey == original.SourceKey &&
+                    item.ForecastHorizonDays == original.ForecastHorizonDays);
+
+                Assert.Equal(original.TotalScore, stored.TotalScore);
+                Assert.Equal(original.Temperature.AccuracyScore,
+                    stored.Temperature.AccuracyScore);
+                Assert.Equal(original.Wind.AccuracyScore,
+                    stored.Wind.AccuracyScore);
+                Assert.Equal(original.Precipitation.AccuracyScore,
+                    stored.Precipitation.AccuracyScore);
+            }
+
+            var savedComparisons = await comparisonRepository.GetSnapshotAsync(
+                LocationName,
+                stationId,
+                ObservationDate,
+                1,
+                firstPublication.ComparisonRevisions[ObservationDate]);
+
+            Assert.NotNull(savedComparisons);
+            Assert.Equal(matches.Count(match => match.ForecastHorizonDays == 1),
+                savedComparisons.Matches.Count);
+
+            var expectedComparisons = await new ForecastComparisonService(
+                matchingService, TimeProvider.System, timeZone)
+                .GetComparisonsAsync(
+                    LocationName, stationId, coordinate, 1, ObservationDate);
+
+            for (var index = 0; index < expectedComparisons.Matches.Count; index++)
+            {
+                var expected = expectedComparisons.Matches[index];
+                var actual = savedComparisons.Matches[index];
+
+                Assert.Equal(expected.SourceKey, actual.SourceKey);
+                Assert.Equal(expected.ParameterId, actual.ParameterId);
+                Assert.Equal(expected.ForecastSnapshotId, actual.ForecastSnapshotId);
+                Assert.Equal(expected.ObservationIds, actual.ObservationIds);
+                Assert.Equal(expected.ForecastRetrievedAtUtc,
+                    actual.ForecastRetrievedAtUtc);
+                Assert.Equal(expected.ObservedAtUtc, actual.ObservedAtUtc);
+                Assert.Equal(expected.IntervalStartUtc, actual.IntervalStartUtc);
+                Assert.Equal(expected.ForecastValue, actual.ForecastValue);
+                Assert.Equal(expected.ObservedValue, actual.ObservedValue);
+            }
+
+            await evaluationService.EvaluateAsync(
+                [evaluationLocation],
+                ObservationDate,
+                ObservationDate,
+                ObservationDate.AddDays(1));
+
+            Assert.Equal(firstPublication.Revision,
+                (await accuracyRepository.GetPublicationAsync(
+                    LocationName, stationId))!.Revision);
+
+            Assert.Equal(2, await accuracyCollection.CountDocumentsAsync(
+                document => document.StationId == stationId &&
+                    document.DocumentType == ForecastAccuracyDocument.ResultType));
+            Assert.Equal(7, await comparisonCollection.CountDocumentsAsync(
+                document => document.StationId == stationId));
+
+            var originalObservation = observations[0];
+            await observationRepository.UpsertAsync(
+            [
+                new WeatherObservation(
+                    originalObservation.Id,
+                    originalObservation.RawWeatherApiResponseId,
+                    originalObservation.SourceKey,
+                    originalObservation.LocationName,
+                    originalObservation.StationId,
+                    originalObservation.StationName,
+                    originalObservation.StationCoordinate,
+                    originalObservation.ParameterId,
+                    originalObservation.ObservedAtUtc,
+                    originalObservation.IntervalStartUtc,
+                    100.0,
+                    originalObservation.Unit,
+                    originalObservation.Quality,
+                    originalObservation.RetrievedAtUtc)
+            ]);
+
+            var failingEvaluationService = new ForecastEvaluationService(
+                matchingService,
+                new AccuracyHistoryService(
+                    matchingService, scoringService, TimeProvider.System, timeZone),
+                new ForecastComparisonService(
+                    matchingService, TimeProvider.System, timeZone),
+                accuracyRepository,
+                new FailingComparisonRepository(comparisonRepository),
+                TimeProvider.System);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                failingEvaluationService.EvaluateAsync(
+                    [evaluationLocation],
+                    ObservationDate,
+                    ObservationDate,
+                    ObservationDate.AddDays(1)));
+
+            Assert.Equal(firstPublication.Revision,
+                (await accuracyRepository.GetPublicationAsync(
+                    LocationName, stationId))!.Revision);
+
+            await evaluationService.EvaluateAsync(
+                [evaluationLocation],
+                ObservationDate,
+                ObservationDate,
+                ObservationDate.AddDays(1));
+
+            var secondPublication = await accuracyRepository.GetPublicationAsync(
+                LocationName, stationId);
+
+            Assert.NotNull(secondPublication);
+            Assert.NotEqual(firstPublication.Revision, secondPublication.Revision);
+            Assert.NotEqual(
+                firstPublication.AccuracyRevisions[ObservationDate.AddDays(1)],
+                secondPublication.AccuracyRevisions[ObservationDate.AddDays(1)]);
+            Assert.NotEqual(
+                firstPublication.ComparisonRevisions[ObservationDate],
+                secondPublication.ComparisonRevisions[ObservationDate]);
+
+            var changed = await accuracyRepository.GetSnapshotsAsync(
+                LocationName,
+                stationId,
+                secondPublication.AccuracyRevisions);
+
+            var changedForDate = Assert.Single(changed,
+                snapshot => snapshot.WindowEndDate == ObservationDate);
+
+            Assert.NotEqual(
+                savedForDate.Results[0].TotalScore,
+                changedForDate.Results[0].TotalScore);
         }
         finally
         {
             // Rensar endast dokument som skapats av detta test
             try
             {
+                await accuracyCollection.DeleteManyAsync(
+                    document => document.StationId == stationId);
+
+                await comparisonCollection.DeleteManyAsync(
+                    document => document.StationId == stationId);
+
                 await forecastCollection.DeleteManyAsync(
                     Builders<ForecastSnapshotDocument>.Filter.In(
                         document => document.Id,
@@ -204,6 +396,126 @@ public class HistoricalWeatherEvaluationIntegrationTests
                     document => document.StationId == stationId);
             }
         }
+    }
+
+    [Fact]
+    public async Task Evaluate_MultipleLocationsWithoutObservations_PublishesMissingScores()
+    {
+        var database = CreateDatabase();
+        await new MongoDbIndexInitializer(database).InitializeAsync();
+
+        var accuracyRepository = new MongoForecastAccuracyRepository(database);
+        var comparisonRepository = new MongoForecastComparisonRepository(database);
+        var timeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm");
+        var matchingService = new ForecastObservationMatchingService(
+            new MongoForecastRepository(database),
+            new MongoObservationRepository(database),
+            timeZone);
+
+        var service = new ForecastEvaluationService(
+            matchingService,
+            new AccuracyHistoryService(
+                matchingService, new ForecastAccuracyScoringService(),
+                TimeProvider.System, timeZone),
+            new ForecastComparisonService(
+                matchingService, TimeProvider.System, timeZone),
+            accuracyRepository,
+            comparisonRepository,
+            TimeProvider.System);
+
+        var locations = new[]
+        {
+            new ForecastEvaluationLocation(
+                $"empty-location-{Guid.NewGuid():N}",
+                $"empty-station-{Guid.NewGuid():N}",
+                new GeographicCoordinate(0, 1)),
+            new ForecastEvaluationLocation(
+                $"empty-location-{Guid.NewGuid():N}",
+                $"empty-station-{Guid.NewGuid():N}",
+                new GeographicCoordinate(0, 2))
+        };
+
+        var accuracyCollection = database.GetCollection<ForecastAccuracyDocument>(
+            ForecastAccuracyDocument.CollectionName);
+        var comparisonCollection = database.GetCollection<ForecastComparisonDocument>(
+            ForecastComparisonDocument.CollectionName);
+
+        try
+        {
+            await service.EvaluateAsync(
+                locations, ObservationDate, ObservationDate, ObservationDate);
+
+            foreach (var location in locations)
+            {
+                var publication = await accuracyRepository.GetPublicationAsync(
+                    location.LocationName, location.StationId);
+
+                Assert.NotNull(publication);
+                Assert.Single(publication.AccuracyRevisions);
+                Assert.Single(publication.ComparisonRevisions);
+
+                var snapshots = await accuracyRepository.GetSnapshotsAsync(
+                    location.LocationName,
+                    location.StationId,
+                    publication.AccuracyRevisions);
+
+                var snapshot = Assert.Single(snapshots);
+                Assert.Equal(21, snapshot.Results.Count);
+                Assert.All(snapshot.Results, result =>
+                {
+                    Assert.Null(result.TotalScore);
+                    Assert.NotNull(result.TotalScoreUnavailableReason);
+                });
+
+                var comparisons = await comparisonRepository.GetSnapshotAsync(
+                    location.LocationName,
+                    location.StationId,
+                    ObservationDate,
+                    7,
+                    publication.ComparisonRevisions[ObservationDate]);
+
+                Assert.NotNull(comparisons);
+                Assert.Empty(comparisons.Matches);
+            }
+        }
+        finally
+        {
+            foreach (var location in locations)
+            {
+                await accuracyCollection.DeleteManyAsync(
+                    document => document.StationId == location.StationId);
+                await comparisonCollection.DeleteManyAsync(
+                    document => document.StationId == location.StationId);
+            }
+        }
+    }
+
+    private class FailingComparisonRepository : IForecastComparisonRepository
+    {
+        private readonly IForecastComparisonRepository _inner;
+
+        public FailingComparisonRepository(IForecastComparisonRepository inner)
+        {
+            _inner = inner;
+        }
+
+        public Task StageAsync(
+            ForecastComparisonSnapshot snapshot,
+            CancellationToken cancellationToken = default)
+        {
+            throw new InvalidOperationException("Simulated comparison storage failure.");
+        }
+
+        public Task<ForecastComparisonSnapshot?> GetSnapshotAsync(
+            string locationName,
+            string stationId,
+            DateOnly weatherDate,
+            int forecastHorizonDays,
+            Guid revision,
+            CancellationToken cancellationToken = default)
+            => _inner.GetSnapshotAsync(
+                locationName, stationId, weatherDate,
+                forecastHorizonDays, revision, cancellationToken);
     }
 
     // Skapar temperatur, vind och nederbörd för 24 timmar

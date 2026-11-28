@@ -136,12 +136,24 @@ builder.Services.AddSingleton<
     IObservationRepository,
     MongoObservationRepository>();
 
+builder.Services.AddSingleton<
+    IForecastAccuracyRepository,
+    MongoForecastAccuracyRepository>();
+
+builder.Services.AddSingleton<
+    IForecastComparisonRepository,
+    MongoForecastComparisonRepository>();
+
 // Registrering av tjänster
 builder.Services.AddTransient<ForecastObservationMatchingService>();
 builder.Services.AddSingleton<ForecastAccuracyScoringService>();
 builder.Services.AddTransient<SourceRankingService>();
 builder.Services.AddTransient<AccuracyHistoryService>();
 builder.Services.AddTransient<ForecastComparisonService>();
+builder.Services.AddTransient<PublishedEvaluationReader>();
+builder.Services.AddTransient(provider =>
+    new Lazy<PublishedEvaluationReader>(
+        () => provider.GetRequiredService<PublishedEvaluationReader>()));
 
 
 builder.Services.AddSingleton<TimeProvider>(

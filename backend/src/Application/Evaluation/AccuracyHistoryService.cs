@@ -109,6 +109,108 @@ public class AccuracyHistoryService
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        return CalculateHistoryFromMatches(
+            matches, locationName, stationId, horizonDays, days,
+            lastDate, cancellationToken);
+    }
+
+    // Beräknar historik från ett redan matchat underlag för ett uttryckligt slutdatum
+    public AccuracyHistoryResult CalculateHistoryFromMatches(
+        IReadOnlyList<ForecastObservationMatch> matches,
+        string locationName,
+        string stationId,
+        int horizonDays,
+        int days,
+        DateOnly lastDate,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(matches);
+
+        if (string.IsNullOrWhiteSpace(locationName) ||
+            string.IsNullOrWhiteSpace(stationId))
+        {
+            throw new ArgumentException("Location name and station ID are required.");
+        }
+
+        if (horizonDays is < MinForecastHorizonDays or > MaxForecastHorizonDays)
+        {
+            throw new ArgumentOutOfRangeException(nameof(horizonDays));
+        }
+
+        if (!SupportedDisplayDays.Contains(days))
+        {
+            throw new ArgumentOutOfRangeException(nameof(days));
+        }
+
+        if (lastDate == default)
+        {
+            throw new ArgumentException("Last date is required.", nameof(lastDate));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        locationName = locationName.Trim();
+        stationId = stationId.Trim();
+        var firstDate = lastDate.AddDays(-(days - 1));
+
+        var windows = CalculateAccuracyWindows(
+            matches, locationName, stationId, firstDate, lastDate,
+            cancellationToken);
+
+        var points = windows.SelectMany(window =>
+            window.Value
+                .Where(result => result.ForecastHorizonDays == horizonDays)
+                .Select(accuracy => new AccuracyHistoryPoint(
+                    window.Key,
+                    accuracy.SourceKey,
+                    accuracy.TotalScore,
+                    accuracy.TotalScoreUnavailableReason,
+                    accuracy.Temperature.AccuracyScore,
+                    accuracy.Temperature.ComparisonCount,
+                    accuracy.Wind.AccuracyScore,
+                    accuracy.Wind.ComparisonCount,
+                    accuracy.Precipitation.AccuracyScore,
+                    accuracy.Precipitation.ComparisonCount)))
+            .ToList();
+
+        return new AccuracyHistoryResult(
+            locationName,
+            stationId,
+            horizonDays,
+            RollingWindowDays,
+            firstDate,
+            lastDate,
+            points.AsReadOnly());
+    }
+
+    // Beräknar samtliga källor och horisonter för valda rullande fönster
+    public IReadOnlyDictionary<DateOnly, IReadOnlyList<ForecastAccuracyResult>>
+        CalculateAccuracyWindows(
+            IReadOnlyList<ForecastObservationMatch> matches,
+            string locationName,
+            string stationId,
+            DateOnly firstWindowEndDate,
+            DateOnly lastWindowEndDate,
+            CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(matches);
+
+        if (string.IsNullOrWhiteSpace(locationName) ||
+            string.IsNullOrWhiteSpace(stationId))
+        {
+            throw new ArgumentException("Location name and station ID are required.");
+        }
+
+        if (firstWindowEndDate == default ||
+            lastWindowEndDate == default ||
+            firstWindowEndDate > lastWindowEndDate)
+        {
+            throw new ArgumentException("A valid window date range is required.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        locationName = locationName.Trim();
+        stationId = stationId.Trim();
+
         // Grupperar jämförelser efter svensk väderdag
         var matchesByDate = matches.ToLookup(match =>
         {
@@ -122,13 +224,14 @@ public class AccuracyHistoryService
             return DateOnly.FromDateTime(swedishTime.DateTime);
         });
 
-        var points = new List<AccuracyHistoryPoint>(days * 3);
+        var windows = new SortedDictionary<DateOnly, IReadOnlyList<ForecastAccuracyResult>>();
 
-        for (var dayIndex = 0; dayIndex < days; dayIndex++)
+        for (var windowEndDate = firstWindowEndDate;
+            windowEndDate <= lastWindowEndDate;
+            windowEndDate = windowEndDate.AddDays(1))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var windowEndDate = firstDate.AddDays(dayIndex);
             var windowStartDate = windowEndDate.AddDays(
                 -(RollingWindowDays - 1));
 
@@ -149,30 +252,9 @@ public class AccuracyHistoryService
                 stationId,
                 windowEndDate);
 
-            foreach (var accuracy in accuracyResults.Where(result =>
-                result.ForecastHorizonDays == horizonDays))
-            {
-                points.Add(new AccuracyHistoryPoint(
-                    windowEndDate,
-                    accuracy.SourceKey,
-                    accuracy.TotalScore,
-                    accuracy.TotalScoreUnavailableReason,
-                    accuracy.Temperature.AccuracyScore,
-                    accuracy.Temperature.ComparisonCount,
-                    accuracy.Wind.AccuracyScore,
-                    accuracy.Wind.ComparisonCount,
-                    accuracy.Precipitation.AccuracyScore,
-                    accuracy.Precipitation.ComparisonCount));
-            }
+            windows.Add(windowEndDate, accuracyResults);
         }
 
-        return new AccuracyHistoryResult(
-            locationName,
-            stationId,
-            horizonDays,
-            RollingWindowDays,
-            firstDate,
-            lastDate,
-            points.AsReadOnly());
+        return windows;
     }
 }

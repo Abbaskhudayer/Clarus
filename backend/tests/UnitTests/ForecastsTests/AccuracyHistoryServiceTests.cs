@@ -377,6 +377,35 @@ public class AccuracyHistoryServiceTests
         Assert.Equal(0, observations.QueryCount);
     }
 
+    [Fact]
+    public async Task CalculateAccuracyWindows_ExplicitRange_ReusesMatchedDays()
+    {
+        var (service, forecasts, observations) = CreateContext();
+        var date = new DateOnly(2025, 5, 12);
+        AddCompleteDay(forecasts, observations, date);
+
+        var matchingService = new ForecastObservationMatchingService(
+            forecasts, observations, SwedishTimeZone);
+
+        var matches = await matchingService.GetMatchesAsync(
+            LocationName, StationId, Coordinate.Latitude,
+            Coordinate.Longitude, date, date.AddDays(1));
+
+        var windows = service.CalculateAccuracyWindows(
+            matches, LocationName, StationId, date, date.AddDays(1));
+
+        Assert.Equal(2, windows.Count);
+        Assert.All(windows.Values, results => Assert.Equal(21, results.Count));
+        Assert.All(windows[date], result =>
+            Assert.Equal(
+                result.ForecastHorizonDays == 1 ? 24 : 0,
+                result.Temperature.ComparisonCount));
+        Assert.All(windows[date.AddDays(1)], result =>
+            Assert.Equal(
+                result.ForecastHorizonDays == 1 ? 24 : 0,
+                result.Temperature.ComparisonCount));
+    }
+
     private static (
         AccuracyHistoryService Service,
         FakeForecastRepository Forecasts,

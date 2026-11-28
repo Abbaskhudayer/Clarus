@@ -17,12 +17,16 @@ public class AccuracyHistoryController : ControllerBase
         SmhiObservationStationOptions> _stationsByLocation;
 
     private readonly AccuracyHistoryService _historyService;
+    private readonly Lazy<PublishedEvaluationReader> _published;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<AccuracyHistoryController> _logger;
 
     public AccuracyHistoryController(
         IReadOnlyList<WeatherLocationOptions> locations,
         IReadOnlyList<SmhiObservationStationOptions> observationStations,
         AccuracyHistoryService historyService,
+        Lazy<PublishedEvaluationReader> published,
+        IConfiguration configuration,
         ILogger<AccuracyHistoryController> logger)
     {
         _locations = locations
@@ -36,6 +40,8 @@ public class AccuracyHistoryController : ControllerBase
 
         _historyService = historyService
             ?? throw new ArgumentNullException(nameof(historyService));
+        _published = published;
+        _configuration = configuration;
 
         _logger = logger
             ?? throw new ArgumentNullException(nameof(logger));
@@ -108,13 +114,51 @@ public class AccuracyHistoryController : ControllerBase
 
         try
         {
-            var result = await _historyService.GetHistoryAsync(
-                locationName,
-                station.StationId.Trim(),
-                selectedLocation.ToCoordinate(),
-                horizonDays.Value,
-                selectedDays,
-                cancellationToken);
+            var stationId = station.StationId.Trim();
+            AccuracyHistoryResult? result = null;
+            var usePrecomputed = _configuration.GetValue(
+                "Evaluation:UsePrecomputedResults", false);
+            if (usePrecomputed)
+            {
+                var reader = _published.Value;
+                var lastDate = reader.LastCompletedDate;
+                var firstDate = lastDate.AddDays(-(selectedDays - 1));
+                var snapshots = await reader.GetAccuracyRangeAsync(
+                    locationName, stationId, firstDate, lastDate,
+                    cancellationToken);
+                if (snapshots is not null)
+                {
+                    var savedPoints = snapshots.SelectMany(snapshot =>
+                        snapshot.Results
+                            .Where(accuracy => accuracy.ForecastHorizonDays == horizonDays.Value)
+                            .Select(accuracy => new AccuracyHistoryPoint(
+                                snapshot.WindowEndDate, accuracy.SourceKey,
+                                accuracy.TotalScore,
+                                accuracy.TotalScoreUnavailableReason,
+                                accuracy.Temperature.AccuracyScore,
+                                accuracy.Temperature.ComparisonCount,
+                                accuracy.Wind.AccuracyScore,
+                                accuracy.Wind.ComparisonCount,
+                                accuracy.Precipitation.AccuracyScore,
+                                accuracy.Precipitation.ComparisonCount)))
+                        .ToArray();
+                    result = new AccuracyHistoryResult(locationName, stationId,
+                        horizonDays.Value, 30, firstDate, lastDate, savedPoints);
+                }
+            }
+
+            if (result is null)
+            {
+                if (usePrecomputed)
+                {
+                    _logger.LogWarning(
+                        "Precomputed history unavailable for {Location}; using legacy calculation.",
+                        locationName);
+                }
+                result = await _historyService.GetHistoryAsync(
+                    locationName, stationId, selectedLocation.ToCoordinate(),
+                    horizonDays.Value, selectedDays, cancellationToken);
+            }
 
             // Översätter historikresultatet till API:ets svarsmodell
             var points = result.Points.Select(point =>
@@ -150,6 +194,12 @@ public class AccuracyHistoryController : ControllerBase
 
             return Problem(
                 title: "History data is temporarily unavailable.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (InvalidOperationException exception)
+        {
+            _logger.LogError(exception, "Published history is inconsistent for {Location}.", locationName);
+            return Problem(title: "History data is temporarily unavailable.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
     }

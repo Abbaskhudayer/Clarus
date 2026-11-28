@@ -107,6 +107,27 @@ public class SourceRankingService
             stationId,
             lastObservationDate);
 
+        return RankAccuracyResults(accuracyResults, locationName, stationId, cancellationToken);
+    }
+
+    // Rangordnar redan beräknade betyg utan att hämta historisk data
+    public IReadOnlyList<SourceRankingResult> RankAccuracyResults(
+        IReadOnlyList<ForecastAccuracyResult> accuracyResults,
+        string locationName,
+        string stationId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(accuracyResults);
+
+        if (string.IsNullOrWhiteSpace(locationName) ||
+            string.IsNullOrWhiteSpace(stationId))
+        {
+            throw new ArgumentException("Location name and station ID are required.");
+        }
+
+        locationName = locationName.Trim();
+        stationId = stationId.Trim();
+
         return accuracyResults
             .GroupBy(result => result.ForecastHorizonDays)
             .OrderBy(group => group.Key)

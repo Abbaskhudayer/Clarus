@@ -17,12 +17,16 @@ public class SourceRankingsController : ControllerBase
         SmhiObservationStationOptions> _stationsByLocation;
 
     private readonly SourceRankingService _rankingService;
+    private readonly Lazy<PublishedEvaluationReader> _published;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<SourceRankingsController> _logger;
 
     public SourceRankingsController(
         IReadOnlyList<WeatherLocationOptions> locations,
         IReadOnlyList<SmhiObservationStationOptions> observationStations,
         SourceRankingService rankingService,
+        Lazy<PublishedEvaluationReader> published,
+        IConfiguration configuration,
         ILogger<SourceRankingsController> logger)
     {
         _locations = locations
@@ -36,6 +40,8 @@ public class SourceRankingsController : ControllerBase
 
         _rankingService = rankingService
             ?? throw new ArgumentNullException(nameof(rankingService));
+        _published = published;
+        _configuration = configuration;
 
         _logger = logger
             ?? throw new ArgumentNullException(nameof(logger));
@@ -119,8 +125,35 @@ public class SourceRankingsController : ControllerBase
 
         try
         {
-            var results = await _rankingService.GetAllRankingsAsync(
-                locationName, station.StationId.Trim(), selectedLocation.ToCoordinate(), cancellationToken);
+            var stationId = station.StationId.Trim();
+            IReadOnlyList<SourceRankingResult>? results = null;
+            var usePrecomputed = _configuration.GetValue(
+                "Evaluation:UsePrecomputedResults", false);
+            if (usePrecomputed)
+            {
+                var reader = _published.Value;
+                var snapshot = await reader.GetAccuracyAsync(
+                    locationName, stationId, reader.LastCompletedDate,
+                    cancellationToken);
+                if (snapshot is not null)
+                {
+                    results = _rankingService.RankAccuracyResults(
+                        snapshot.Results, locationName, stationId, cancellationToken);
+                }
+            }
+
+            if (results is null)
+            {
+                if (usePrecomputed)
+                {
+                    _logger.LogWarning(
+                        "Precomputed ranking unavailable for {Location}; using legacy calculation.",
+                        locationName);
+                }
+                results = await _rankingService.GetAllRankingsAsync(
+                    locationName, stationId, selectedLocation.ToCoordinate(),
+                    cancellationToken);
+            }
 
             if (horizonDays.HasValue)
             {
@@ -139,6 +172,12 @@ public class SourceRankingsController : ControllerBase
 
             return Problem(
                 title: "Ranking data is temporarily unavailable.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (InvalidOperationException exception)
+        {
+            _logger.LogError(exception, "Published ranking is inconsistent for {Location}.", locationName);
+            return Problem(title: "Ranking data is temporarily unavailable.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
     }

@@ -1,5 +1,6 @@
 using System.Net;
 using Clarus.Application.DataCollection;
+using Clarus.Application.Evaluation;
 using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Interfaces.WeatherApis;
 using Clarus.Infrastructure.Configuration;
@@ -24,10 +25,16 @@ var collectionJob = (
     builder.Configuration["WeatherDataCollection:Job"]
     ?? "forecasts").Trim().ToLowerInvariant();
 
-if (collectionJob is not ("forecasts" or "observations"))
+if (collectionJob is not ("forecasts" or "observations" or "backfill"))
 {
     throw new InvalidOperationException(
-        "WeatherDataCollection:Job must be forecasts or observations.");
+        "WeatherDataCollection:Job must be forecasts, observations or backfill.");
+}
+
+if (collectionJob == "backfill" && (!runOnce || runAsContainerJob))
+{
+    throw new InvalidOperationException(
+        "Backfill requires run-once and cannot run as a container job.");
 }
 
 // Läser MongoDB-inställningarna från konfigurationen, exempelvis User Secrets lokalt
@@ -159,6 +166,14 @@ builder.Services.AddSingleton<
     IObservationRepository,
     MongoObservationRepository>();
 
+builder.Services.AddSingleton<
+    IForecastAccuracyRepository,
+    MongoForecastAccuracyRepository>();
+
+builder.Services.AddSingleton<
+    IForecastComparisonRepository,
+    MongoForecastComparisonRepository>();
+
 builder.Services.AddSingleton<MongoDbIndexInitializer>();
 
 // Registrerar SMHI som första prognoskälla
@@ -225,6 +240,11 @@ builder.Services.AddTransient<
     SmhiObservationMapper>();
 
 builder.Services.AddTransient<CollectObservationsService>();
+builder.Services.AddTransient<ForecastObservationMatchingService>();
+builder.Services.AddSingleton<ForecastAccuracyScoringService>();
+builder.Services.AddTransient<AccuracyHistoryService>();
+builder.Services.AddTransient<ForecastComparisonService>();
+builder.Services.AddTransient<ForecastEvaluationService>();
 
 // Delad konfiguration och tidsinformation
 builder.Services.AddSingleton<IReadOnlyList<WeatherLocationOptions>>(
@@ -240,9 +260,11 @@ builder.Services.AddSingleton<TimeProvider>(
 builder.Services.AddSingleton(
     TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm"));
 
-// Registrerar insamlingsjobben
+// Registrerar insamlings- och utvärderingsjobben
 builder.Services.AddSingleton<CollectForecastsJob>();
 builder.Services.AddSingleton<CollectObservationsJob>();
+builder.Services.AddSingleton<ForecastEvaluationJob>();
+builder.Services.AddSingleton<ForecastBackfillJob>();
 
 // Lokal schemaläggning används när inget annat körläge har valts
 if (!runOnce && !runAsContainerJob)
@@ -293,7 +315,7 @@ if (runAsContainerJob && !runOnce)
             return;
         }
     }
-    else
+    else if (collectionJob == "observations")
     {
         var observationTimeUtc =
             ObservationDataCollectionBackgroundService
@@ -350,12 +372,16 @@ if (runOnce || runAsContainerJob)
             result.Succeeded,
             result.Skipped);
     }
-    else
+    else if (collectionJob == "observations")
     {
-        // Kör observationsinsamlingen direkt och avslutar processen
+        // Kör observationsinsamling och utvärdering direkt före avslut
         var result = await host.Services
             .GetRequiredService<CollectObservationsJob>()
             .RunAsync();
+
+        await host.Services
+            .GetRequiredService<ForecastEvaluationJob>()
+            .RunAfterCollectionAsync(result);
 
         if (result.Failed > 0)
         {
@@ -367,6 +393,12 @@ if (runOnce || runAsContainerJob)
             "Observation worker completed successfully. Collected: {Succeeded}, Skipped: {Skipped}.",
             result.Succeeded,
             result.Skipped);
+    }
+    else
+    {
+        await host.Services
+            .GetRequiredService<ForecastBackfillJob>()
+            .RunAsync();
     }
 }
 else
