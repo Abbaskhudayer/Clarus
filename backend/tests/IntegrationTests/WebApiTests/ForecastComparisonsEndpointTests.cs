@@ -435,7 +435,6 @@ public class ForecastComparisonsEndpointTests
     {
         return _factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Evaluation:UsePrecomputedResults", "false");
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IForecastRepository>();

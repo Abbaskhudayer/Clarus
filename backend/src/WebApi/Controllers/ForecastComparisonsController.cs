@@ -125,7 +125,7 @@ public class ForecastComparisonsController : ControllerBase
 
             (DateOnly Date, IReadOnlyList<ForecastObservationMatch> Matches)? result = null;
             var usePrecomputed = _configuration.GetValue(
-                "Evaluation:UsePrecomputedResults", true);
+                "Evaluation:UsePrecomputedResults", false);
             if (usePrecomputed)
             {
                 var snapshot = await _published.Value.GetComparisonAsync(

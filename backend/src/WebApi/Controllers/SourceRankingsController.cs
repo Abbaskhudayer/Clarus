@@ -128,7 +128,7 @@ public class SourceRankingsController : ControllerBase
             var stationId = station.StationId.Trim();
             IReadOnlyList<SourceRankingResult>? results = null;
             var usePrecomputed = _configuration.GetValue(
-                "Evaluation:UsePrecomputedResults", true);
+                "Evaluation:UsePrecomputedResults", false);
             if (usePrecomputed)
             {
                 var reader = _published.Value;

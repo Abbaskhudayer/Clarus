@@ -284,8 +284,10 @@ public class SourceRankingsEndpointTests
         return _factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureLogging(logging => logging.ClearProviders());
-            builder.UseSetting("Evaluation:UsePrecomputedResults",
-                usePrecomputed ? "true" : "false");
+            if (usePrecomputed)
+            {
+                builder.UseSetting("Evaluation:UsePrecomputedResults", "true");
+            }
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IForecastRepository>();
