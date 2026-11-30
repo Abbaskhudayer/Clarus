@@ -23,4 +23,9 @@ public interface IForecastAccuracyRepository
         EvaluationPublication publication,
         Guid? expectedRevision,
         CancellationToken cancellationToken = default);
+
+    Task CleanupAsync(
+        EvaluationPublication publication,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default);
 }

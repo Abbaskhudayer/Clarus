@@ -25,6 +25,10 @@ public class ForecastAccuracyDocument
     [BsonElement("windowEndDate")]
     public string WindowEndDate { get; init; } = string.Empty;
 
+    [BsonElement("context")]
+    [BsonIgnoreIfNull]
+    public string? Context { get; init; }
+
     [BsonElement("revision")]
     [BsonGuidRepresentation(GuidRepresentation.Standard)]
     public Guid Revision { get; init; }
@@ -36,12 +40,21 @@ public class ForecastAccuracyDocument
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
     public DateTime CalculatedAtUtc { get; init; }
 
+    [BsonElement("retiredAtUtc")]
+    [BsonIgnoreIfNull]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime? RetiredAtUtc { get; init; }
+
     [BsonElement("results")]
     public List<ForecastAccuracyEntryDocument> Results { get; init; } = [];
 }
 
 public class ForecastAccuracyEntryDocument
 {
+    [BsonElement("windowEndDate")]
+    [BsonIgnoreIfNull]
+    public string? WindowEndDate { get; init; }
+
     [BsonElement("sourceKey")]
     public string SourceKey { get; init; } = string.Empty;
 

@@ -33,19 +33,23 @@ public class PublishedEvaluationReader
     {
         var publication = await _accuracy.GetPublicationAsync(
             location, station, cancellationToken);
+        var key = $"ranking:{date:yyyy-MM-dd}";
         if (publication is null ||
             publication.MethodVersion != ForecastEvaluationService.MethodVersion ||
-            !publication.AccuracyRevisions.TryGetValue(date, out var revision))
+            !publication.ContextRevisions.TryGetValue(key, out var revision))
         {
             return null;
         }
 
         var snapshots = await _accuracy.GetSnapshotsAsync(location, station,
             new Dictionary<DateOnly, Guid> { [date] = revision }, cancellationToken);
-        if (snapshots.Count != 1 ||
+        if (snapshots.Count != 1 || snapshots[0].Context != "ranking" ||
             snapshots[0].WindowEndDate != date ||
             snapshots[0].Revision != revision ||
-            snapshots[0].MethodVersion != publication.MethodVersion)
+            snapshots[0].MethodVersion != publication.MethodVersion ||
+            snapshots[0].Results.Count != 21 ||
+            snapshots[0].Results.Any(result =>
+                result.LastObservationDate != date))
         {
             throw new InvalidOperationException("Published accuracy snapshot is missing or inconsistent.");
         }
@@ -53,40 +57,46 @@ public class PublishedEvaluationReader
         return snapshots[0];
     }
 
-    public async Task<IReadOnlyList<ForecastAccuracySnapshot>?> GetAccuracyRangeAsync(
-        string location, string station, DateOnly firstDate, DateOnly lastDate,
+    public async Task<ForecastAccuracySnapshot?> GetHistoryAsync(
+        string location, string station, int days, DateOnly lastDate,
         CancellationToken cancellationToken)
     {
+        if (days is not (7 or 14 or 21 or 30))
+        {
+            throw new ArgumentOutOfRangeException(nameof(days));
+        }
+
         var publication = await _accuracy.GetPublicationAsync(
             location, station, cancellationToken);
+        var context = $"history-{days}";
+        var key = $"{context}:{lastDate:yyyy-MM-dd}";
         if (publication is null ||
-            publication.MethodVersion != ForecastEvaluationService.MethodVersion)
+            publication.MethodVersion != ForecastEvaluationService.MethodVersion ||
+            !publication.ContextRevisions.TryGetValue(key, out var revision))
         {
             return null;
         }
 
-        var revisions = new Dictionary<DateOnly, Guid>();
-        for (var date = firstDate; date <= lastDate; date = date.AddDays(1))
+        var snapshots = await _accuracy.GetSnapshotsAsync(location, station,
+            new Dictionary<DateOnly, Guid> { [lastDate] = revision },
+            cancellationToken);
+        if (snapshots.Count != 1 || snapshots[0].Context != context ||
+            snapshots[0].WindowEndDate != lastDate ||
+            snapshots[0].Revision != revision ||
+            snapshots[0].MethodVersion != publication.MethodVersion ||
+            snapshots[0].Results.Count != days * 21 ||
+            snapshots[0].Results.Any(result =>
+                result.LastObservationDate < lastDate.AddDays(-(days - 1)) ||
+                result.LastObservationDate > lastDate) ||
+            snapshots[0].Results.GroupBy(result =>
+                (result.LastObservationDate, result.ForecastHorizonDays,
+                    result.SourceKey)).Count() != days * 21)
         {
-            if (!publication.AccuracyRevisions.TryGetValue(date, out var revision))
-            {
-                return null;
-            }
-
-            revisions.Add(date, revision);
+            throw new InvalidOperationException(
+                "Published history context is missing or inconsistent.");
         }
 
-        var snapshots = await _accuracy.GetSnapshotsAsync(
-            location, station, revisions, cancellationToken);
-        if (snapshots.Count != revisions.Count || snapshots.Any(snapshot =>
-            !revisions.TryGetValue(snapshot.WindowEndDate, out var revision) ||
-            revision != snapshot.Revision ||
-            snapshot.MethodVersion != publication.MethodVersion))
-        {
-            throw new InvalidOperationException("Published accuracy history is missing or inconsistent.");
-        }
-
-        return snapshots.OrderBy(snapshot => snapshot.WindowEndDate).ToArray();
+        return snapshots[0];
     }
 
     public async Task<ForecastComparisonSnapshot?> GetComparisonAsync(

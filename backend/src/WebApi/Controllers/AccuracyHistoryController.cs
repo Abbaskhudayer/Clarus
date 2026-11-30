@@ -123,16 +123,15 @@ public class AccuracyHistoryController : ControllerBase
                 var reader = _published.Value;
                 var lastDate = reader.LastCompletedDate;
                 var firstDate = lastDate.AddDays(-(selectedDays - 1));
-                var snapshots = await reader.GetAccuracyRangeAsync(
-                    locationName, stationId, firstDate, lastDate,
+                var snapshot = await reader.GetHistoryAsync(
+                    locationName, stationId, selectedDays, lastDate,
                     cancellationToken);
-                if (snapshots is not null)
+                if (snapshot is not null)
                 {
-                    var savedPoints = snapshots.SelectMany(snapshot =>
-                        snapshot.Results
+                    var savedPoints = snapshot.Results
                             .Where(accuracy => accuracy.ForecastHorizonDays == horizonDays.Value)
                             .Select(accuracy => new AccuracyHistoryPoint(
-                                snapshot.WindowEndDate, accuracy.SourceKey,
+                                accuracy.LastObservationDate, accuracy.SourceKey,
                                 accuracy.TotalScore,
                                 accuracy.TotalScoreUnavailableReason,
                                 accuracy.Temperature.AccuracyScore,
@@ -140,7 +139,7 @@ public class AccuracyHistoryController : ControllerBase
                                 accuracy.Wind.AccuracyScore,
                                 accuracy.Wind.ComparisonCount,
                                 accuracy.Precipitation.AccuracyScore,
-                                accuracy.Precipitation.ComparisonCount)))
+                                accuracy.Precipitation.ComparisonCount))
                         .ToArray();
                     result = new AccuracyHistoryResult(locationName, stationId,
                         horizonDays.Value, 30, firstDate, lastDate, savedPoints);

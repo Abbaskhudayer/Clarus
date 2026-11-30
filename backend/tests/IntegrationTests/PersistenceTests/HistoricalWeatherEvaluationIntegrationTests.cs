@@ -226,22 +226,28 @@ public class HistoricalWeatherEvaluationIntegrationTests
                 LocationName, stationId);
 
             Assert.NotNull(firstPublication);
-            Assert.Equal(2, firstPublication.AccuracyRevisions.Count);
+            Assert.Empty(firstPublication.AccuracyRevisions);
+            Assert.Equal(5, firstPublication.ContextRevisions.Count);
             Assert.Single(firstPublication.ComparisonRevisions);
 
+            var contextDate = ObservationDate.AddDays(1);
+            var historyKey = $"history-30:{contextDate:yyyy-MM-dd}";
             var saved = await accuracyRepository.GetSnapshotsAsync(
                 LocationName,
                 stationId,
-                firstPublication.AccuracyRevisions);
+                new Dictionary<DateOnly, Guid>
+                {
+                    [contextDate] = firstPublication.ContextRevisions[historyKey]
+                });
 
-            Assert.Equal(2, saved.Count);
+            Assert.Single(saved);
 
-            var savedForDate = Assert.Single(saved,
-                snapshot => snapshot.WindowEndDate == ObservationDate);
+            var savedForDate = Assert.Single(saved);
 
             foreach (var original in results)
             {
                 var stored = Assert.Single(savedForDate.Results, item =>
+                    item.LastObservationDate == ObservationDate &&
                     item.SourceKey == original.SourceKey &&
                     item.ForecastHorizonDays == original.ForecastHorizonDays);
 
@@ -297,7 +303,7 @@ public class HistoricalWeatherEvaluationIntegrationTests
                 (await accuracyRepository.GetPublicationAsync(
                     LocationName, stationId))!.Revision);
 
-            Assert.Equal(2, await accuracyCollection.CountDocumentsAsync(
+            Assert.Equal(5, await accuracyCollection.CountDocumentsAsync(
                 document => document.StationId == stationId &&
                     document.DocumentType == ForecastAccuracyDocument.ResultType));
             Assert.Equal(7, await comparisonCollection.CountDocumentsAsync(
@@ -356,8 +362,8 @@ public class HistoricalWeatherEvaluationIntegrationTests
             Assert.NotNull(secondPublication);
             Assert.NotEqual(firstPublication.Revision, secondPublication.Revision);
             Assert.NotEqual(
-                firstPublication.AccuracyRevisions[ObservationDate.AddDays(1)],
-                secondPublication.AccuracyRevisions[ObservationDate.AddDays(1)]);
+                firstPublication.ContextRevisions[historyKey],
+                secondPublication.ContextRevisions[historyKey]);
             Assert.NotEqual(
                 firstPublication.ComparisonRevisions[ObservationDate],
                 secondPublication.ComparisonRevisions[ObservationDate]);
@@ -365,14 +371,22 @@ public class HistoricalWeatherEvaluationIntegrationTests
             var changed = await accuracyRepository.GetSnapshotsAsync(
                 LocationName,
                 stationId,
-                secondPublication.AccuracyRevisions);
+                new Dictionary<DateOnly, Guid>
+                {
+                    [contextDate] = secondPublication.ContextRevisions[historyKey]
+                });
 
-            var changedForDate = Assert.Single(changed,
-                snapshot => snapshot.WindowEndDate == ObservationDate);
+            var changedForDate = Assert.Single(changed);
 
             Assert.NotEqual(
-                savedForDate.Results[0].TotalScore,
-                changedForDate.Results[0].TotalScore);
+                savedForDate.Results.Single(item =>
+                    item.LastObservationDate == ObservationDate &&
+                    item.SourceKey == "smhi-snow" &&
+                    item.ForecastHorizonDays == 1).TotalScore,
+                changedForDate.Results.Single(item =>
+                    item.LastObservationDate == ObservationDate &&
+                    item.SourceKey == "smhi-snow" &&
+                    item.ForecastHorizonDays == 1).TotalScore);
         }
         finally
         {
@@ -451,13 +465,19 @@ public class HistoricalWeatherEvaluationIntegrationTests
                     location.LocationName, location.StationId);
 
                 Assert.NotNull(publication);
-                Assert.Single(publication.AccuracyRevisions);
+                Assert.Empty(publication.AccuracyRevisions);
+                Assert.Equal(5, publication.ContextRevisions.Count);
                 Assert.Single(publication.ComparisonRevisions);
 
+                var contextDate = ObservationDate;
+                var rankingKey = $"ranking:{contextDate:yyyy-MM-dd}";
                 var snapshots = await accuracyRepository.GetSnapshotsAsync(
                     location.LocationName,
                     location.StationId,
-                    publication.AccuracyRevisions);
+                    new Dictionary<DateOnly, Guid>
+                    {
+                        [contextDate] = publication.ContextRevisions[rankingKey]
+                    });
 
                 var snapshot = Assert.Single(snapshots);
                 Assert.Equal(21, snapshot.Results.Count);

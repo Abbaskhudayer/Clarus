@@ -90,6 +90,30 @@ public class SourceRankingsEndpointTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
 
+    [Fact]
+    public async Task OutdatedPublication_UsesLegacyCalculation()
+    {
+        using var factory = CreateFactory(
+            usePrecomputed: true, outdatedPublication: true);
+        using var legacyFactory = CreateFactory();
+        using var client = CreateClient(factory);
+        using var legacyClient = CreateClient(legacyFactory);
+
+        foreach (var path in new[]
+        {
+            "/api/rankings/all?location=Malm%C3%B6",
+            "/api/history?location=Malm%C3%B6&horizonDays=2&days=30",
+            "/api/comparisons?location=Malm%C3%B6&horizonDays=2"
+        })
+        {
+            using var actual = await client.GetAsync(path);
+            using var expected = await legacyClient.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, actual.StatusCode);
+            Assert.Equal(await expected.Content.ReadAsStringAsync(),
+                await actual.Content.ReadAsStringAsync());
+        }
+    }
+
     [Theory]
     [InlineData("Malm%C3%B6", "Malmö", "52350")]
     [InlineData("malm%C3%B6", "Malmö", "52350")]
@@ -279,7 +303,8 @@ public class SourceRankingsEndpointTests
     private WebApplicationFactory<Program> CreateFactory(
         bool simulateDatabaseFailure = false,
         bool usePrecomputed = false,
-        bool brokenPublishedRevision = false)
+        bool brokenPublishedRevision = false,
+        bool outdatedPublication = false)
     {
         return _factory.WithWebHostBuilder(builder =>
         {
@@ -296,7 +321,8 @@ public class SourceRankingsEndpointTests
                 {
                     services.RemoveAll<IForecastAccuracyRepository>();
                     services.AddSingleton<IForecastAccuracyRepository>(
-                        new PublishedAccuracyRepository(brokenPublishedRevision));
+                        new PublishedAccuracyRepository(
+                            brokenPublishedRevision, outdatedPublication));
                     services.RemoveAll<IForecastComparisonRepository>();
                     services.AddSingleton<IForecastComparisonRepository>(
                         new PublishedComparisonRepository());
@@ -314,9 +340,15 @@ public class SourceRankingsEndpointTests
     private sealed class PublishedAccuracyRepository : IForecastAccuracyRepository
     {
         private static readonly Guid Revision = Guid.NewGuid();
+        private static readonly Guid HistoryRevision = Guid.NewGuid();
         private readonly bool _broken;
+        private readonly bool _outdated;
 
-        public PublishedAccuracyRepository(bool broken) => _broken = broken;
+        public PublishedAccuracyRepository(bool broken, bool outdated)
+        {
+            _broken = broken;
+            _outdated = outdated;
+        }
         private static DateOnly LatestDate => DateOnly.FromDateTime(
             TimeZoneInfo.ConvertTime(TimeProvider.System.GetUtcNow(),
                 TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm")).DateTime)
@@ -327,11 +359,16 @@ public class SourceRankingsEndpointTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult<EvaluationPublication?>(new EvaluationPublication(
                 locationName, stationId, Revision,
-                ForecastEvaluationService.MethodVersion,
-                Enumerable.Range(0, 30).ToDictionary(
-                    offset => LatestDate.AddDays(-offset),
-                    _ => Revision),
-                new Dictionary<DateOnly, Guid> { [LatestDate] = Revision }));
+                _outdated ? "1" : ForecastEvaluationService.MethodVersion,
+                new Dictionary<DateOnly, Guid>(),
+                new Dictionary<DateOnly, Guid> { [LatestDate] = Revision })
+            {
+                ContextRevisions = new Dictionary<string, Guid>
+                {
+                    [$"ranking:{LatestDate:yyyy-MM-dd}"] = Revision,
+                    [$"history-7:{LatestDate:yyyy-MM-dd}"] = HistoryRevision
+                }
+            });
 
         public Task<IReadOnlyList<ForecastAccuracySnapshot>> GetSnapshotsAsync(
             string locationName, string stationId,
@@ -343,13 +380,21 @@ public class SourceRankingsEndpointTests
                 return Task.FromResult<IReadOnlyList<ForecastAccuracySnapshot>>([]);
             }
 
+            var isHistory = revisions.Values.Single() == HistoryRevision;
             IReadOnlyList<ForecastAccuracySnapshot> snapshots = revisions.Keys
                 .Select(date => new ForecastAccuracySnapshot(
-                    locationName, stationId, date, Revision,
+                    locationName, stationId, date,
+                    isHistory ? HistoryRevision : Revision,
                     ForecastEvaluationService.MethodVersion,
                     TimeProvider.System.GetUtcNow(),
-                    new ForecastAccuracyScoringService().Calculate(
-                        [], locationName, stationId, date)))
+                    Enumerable.Range(0, isHistory ? 7 : 1)
+                        .SelectMany(offset =>
+                            new ForecastAccuracyScoringService().Calculate(
+                                [], locationName, stationId,
+                                date.AddDays(-offset)))
+                        .OrderBy(result => result.LastObservationDate)
+                        .ToArray())
+                { Context = isHistory ? "history-7" : "ranking" })
                 .ToArray();
             return Task.FromResult(snapshots);
         }
@@ -360,6 +405,11 @@ public class SourceRankingsEndpointTests
 
         public Task<bool> PublishAsync(EvaluationPublication publication,
             Guid? expectedRevision,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task CleanupAsync(EvaluationPublication publication,
+            DateTimeOffset cutoffUtc,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }

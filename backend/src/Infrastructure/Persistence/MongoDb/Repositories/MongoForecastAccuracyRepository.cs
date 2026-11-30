@@ -1,4 +1,5 @@
 using System.Globalization;
+using Clarus.Application.Evaluation;
 using Clarus.Application.Interfaces.Persistence;
 using Clarus.Application.Models;
 using Clarus.Infrastructure.Persistence.MongoDb.Documents;
@@ -112,7 +113,11 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
         ValidateIdentity(locationName, stationId);
 
         var document = await _publications
-            .Find(x => x.Id == PublicationId(locationName, stationId))
+            .Find(x => x.Id == PublicationId(locationName, stationId, true))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        document ??= await _publications
+            .Find(x => x.Id == PublicationId(locationName, stationId, false))
             .FirstOrDefaultAsync(cancellationToken);
 
         return document is null ? null : ToPublication(document);
@@ -130,11 +135,33 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
             publication.Revision == expectedRevision ||
             string.IsNullOrWhiteSpace(publication.MethodVersion) ||
             (publication.AccuracyRevisions.Count == 0 &&
-             publication.ComparisonRevisions.Count == 0))
+             publication.ComparisonRevisions.Count == 0 &&
+             publication.ContextRevisions.Count == 0))
         {
             throw new ArgumentException(
                 "A new publication revision is required.",
                 nameof(publication));
+        }
+
+        if (publication.MethodVersion == ForecastEvaluationService.MethodVersion)
+        {
+            var expected = new[] { "ranking", "history-7", "history-14",
+                "history-21", "history-30" };
+            var contextDates = publication.ContextRevisions.Keys
+                .Select(key => key.Split(':', 2))
+                .ToArray();
+            if (contextDates.Length != expected.Length ||
+                contextDates.Any(parts => parts.Length != 2) ||
+                !expected.All(context => contextDates.Any(parts =>
+                    parts[0] == context)) ||
+                contextDates.Select(parts => parts[1]).Distinct().Count() != 1 ||
+                (publication.PreviousContextRevisions.Count != 0 &&
+                 publication.PreviousContextRevisions.Count != expected.Length))
+            {
+                throw new ArgumentException(
+                    "A complete context publication is required.",
+                    nameof(publication));
+            }
         }
 
         var current = await GetPublicationAsync(
@@ -147,8 +174,23 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
             return false;
         }
 
-        foreach (var pair in current?.AccuracyRevisions ??
-            new Dictionary<DateOnly, Guid>())
+        if (publication.MethodVersion == ForecastEvaluationService.MethodVersion &&
+            (current?.MethodVersion == publication.MethodVersion
+                ? publication.PreviousContextRevisions.Count !=
+                    current.ContextRevisions.Count ||
+                  current.ContextRevisions.Any(pair =>
+                      !publication.PreviousContextRevisions.TryGetValue(
+                          pair.Key, out var revision) || revision != pair.Value)
+                : publication.PreviousContextRevisions.Count != 0))
+        {
+            throw new ArgumentException(
+                "The previous context revision must match the current publication.",
+                nameof(publication));
+        }
+
+        foreach (var pair in current?.MethodVersion == publication.MethodVersion
+            ? current.AccuracyRevisions
+            : new Dictionary<DateOnly, Guid>())
         {
             if (!publication.AccuracyRevisions.ContainsKey(pair.Key))
             {
@@ -158,8 +200,9 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
             }
         }
 
-        foreach (var pair in current?.ComparisonRevisions ??
-            new Dictionary<DateOnly, Guid>())
+        foreach (var pair in current?.MethodVersion == publication.MethodVersion
+            ? current.ComparisonRevisions
+            : new Dictionary<DateOnly, Guid>())
         {
             if (!publication.ComparisonRevisions.ContainsKey(pair.Key))
             {
@@ -191,13 +234,46 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
                     pair.Key,
                     pair.Value),
                     Builders<ForecastAccuracyDocument>.Filter.Eq(
-                        x => x.MethodVersion, publication.MethodVersion)),
+                        x => x.MethodVersion, publication.MethodVersion),
+                    Builders<ForecastAccuracyDocument>.Filter.Eq(
+                        x => x.RetiredAtUtc, null)),
                 cancellationToken: cancellationToken);
 
             if (count != 1)
             {
                 throw new InvalidOperationException(
                     "The accuracy revision is not completely staged.");
+            }
+        }
+
+        foreach (var pair in publication.ContextRevisions)
+        {
+            var separator = pair.Key.LastIndexOf(':');
+            if (separator <= 0 ||
+                !DateOnly.TryParseExact(pair.Key.AsSpan(separator + 1),
+                    "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var date) ||
+                pair.Value == Guid.Empty)
+            {
+                throw new ArgumentException("The context key is invalid.", nameof(publication));
+            }
+
+            var context = pair.Key[..separator];
+            var count = await _results.CountDocumentsAsync(
+                Builders<ForecastAccuracyDocument>.Filter.And(
+                    SnapshotFilter(publication.LocationName,
+                        publication.StationId, date, pair.Value),
+                    Builders<ForecastAccuracyDocument>.Filter.Eq(
+                        x => x.Context, context),
+                    Builders<ForecastAccuracyDocument>.Filter.Eq(
+                        x => x.MethodVersion, publication.MethodVersion),
+                    Builders<ForecastAccuracyDocument>.Filter.Eq(
+                        x => x.RetiredAtUtc, null)),
+                cancellationToken: cancellationToken);
+            if (count != 1)
+            {
+                throw new InvalidOperationException(
+                    "The context revision is not completely staged.");
             }
         }
 
@@ -230,7 +306,9 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
                         Builders<ForecastComparisonDocument>.Filter.Eq(
                             x => x.Revision, pair.Value),
                         Builders<ForecastComparisonDocument>.Filter.Eq(
-                            x => x.MethodVersion, publication.MethodVersion)),
+                            x => x.MethodVersion, publication.MethodVersion),
+                        Builders<ForecastComparisonDocument>.Filter.Eq(
+                            x => x.RetiredAtUtc, null)),
                     cancellationToken: cancellationToken);
 
                 if (count != 1)
@@ -243,7 +321,11 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
 
         var document = ToDocument(publication);
 
-        if (current is null)
+        var target = await _publications
+            .Find(x => x.Id == document.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (target is null)
         {
             try
             {
@@ -267,30 +349,136 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
         return result.MatchedCount == 1;
     }
 
+    public async Task CleanupAsync(
+        EvaluationPublication publication,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var latest = await GetPublicationAsync(
+            publication.LocationName, publication.StationId, cancellationToken);
+        if (latest?.Revision != publication.Revision ||
+            latest.MethodVersion != ForecastEvaluationService.MethodVersion)
+        {
+            return;
+        }
+
+        // Tio dygn räknas från första rensningen efter att revisionen ersatts.
+        var cutoffUtc = nowUtc.AddDays(-10).UtcDateTime;
+        var protectedRevisions = publication.ContextRevisions.Values
+            .Concat(publication.PreviousContextRevisions.Values)
+            .Distinct().ToArray();
+        var obsoleteAccuracy = Builders<ForecastAccuracyDocument>.Filter.And(
+            Builders<ForecastAccuracyDocument>.Filter.Eq(
+                x => x.DocumentType, ForecastAccuracyDocument.ResultType),
+            Builders<ForecastAccuracyDocument>.Filter.Eq(
+                x => x.LocationName, publication.LocationName),
+            Builders<ForecastAccuracyDocument>.Filter.Eq(
+                x => x.StationId, publication.StationId),
+            Builders<ForecastAccuracyDocument>.Filter.Eq(
+                x => x.MethodVersion, ForecastEvaluationService.MethodVersion),
+            Builders<ForecastAccuracyDocument>.Filter.Nin(
+                x => x.Revision, protectedRevisions));
+        await _results.UpdateManyAsync(
+            Builders<ForecastAccuracyDocument>.Filter.And(
+                obsoleteAccuracy,
+                Builders<ForecastAccuracyDocument>.Filter.Eq(
+                    x => x.RetiredAtUtc, null)),
+            Builders<ForecastAccuracyDocument>.Update.Set(
+                x => x.RetiredAtUtc, nowUtc.UtcDateTime),
+            cancellationToken: cancellationToken);
+        await _results.DeleteManyAsync(
+            Builders<ForecastAccuracyDocument>.Filter.And(
+                obsoleteAccuracy,
+                Builders<ForecastAccuracyDocument>.Filter.Lt(
+                    x => x.RetiredAtUtc, cutoffUtc)),
+            cancellationToken);
+
+        var comparisonCandidates = await _comparisons.Find(
+            Builders<ForecastComparisonDocument>.Filter.And(
+                Builders<ForecastComparisonDocument>.Filter.Eq(
+                    x => x.LocationName, publication.LocationName),
+                Builders<ForecastComparisonDocument>.Filter.Eq(
+                    x => x.StationId, publication.StationId),
+                Builders<ForecastComparisonDocument>.Filter.Eq(
+                    x => x.MethodVersion,
+                    ForecastEvaluationService.MethodVersion)))
+            .Project(x => new
+            {
+                x.Id, x.WeatherDate, x.Revision, x.RetiredAtUtc
+            })
+            .ToListAsync(cancellationToken);
+        var obsolete = comparisonCandidates
+            .Where(item => !DateOnly.TryParseExact(item.WeatherDate,
+                "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date) ||
+                !publication.ComparisonRevisions.TryGetValue(
+                    date, out var revision) ||
+                revision != item.Revision)
+            .ToArray();
+        var unretiredIds = obsolete
+            .Where(item => !item.RetiredAtUtc.HasValue)
+            .Select(item => item.Id).ToArray();
+        if (unretiredIds.Length > 0)
+        {
+            await _comparisons.UpdateManyAsync(
+                Builders<ForecastComparisonDocument>.Filter.In(
+                    x => x.Id, unretiredIds) &
+                Builders<ForecastComparisonDocument>.Filter.Eq(
+                    x => x.RetiredAtUtc, null),
+                Builders<ForecastComparisonDocument>.Update.Set(
+                    x => x.RetiredAtUtc, nowUtc.UtcDateTime),
+                cancellationToken: cancellationToken);
+        }
+        var expiredIds = obsolete
+            .Where(item => item.RetiredAtUtc < cutoffUtc)
+            .Select(item => item.Id).ToArray();
+        if (expiredIds.Length > 0)
+        {
+            await _comparisons.DeleteManyAsync(
+                Builders<ForecastComparisonDocument>.Filter.In(
+                    x => x.Id, expiredIds) &
+                Builders<ForecastComparisonDocument>.Filter.Lt(
+                    x => x.RetiredAtUtc, cutoffUtc),
+                cancellationToken);
+        }
+    }
+
     private static void ValidateSnapshot(ForecastAccuracySnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ValidateIdentity(snapshot.LocationName, snapshot.StationId);
         ArgumentNullException.ThrowIfNull(snapshot.Results);
 
+        var days = 0;
+        var history = snapshot.Context.StartsWith(
+            "history-", StringComparison.Ordinal) &&
+            int.TryParse(snapshot.Context.AsSpan("history-".Length), out days) &&
+            days is 7 or 14 or 21 or 30;
+        var expectedCount = history ? days * 21 :
+            snapshot.Context is "ranking" or "legacy" ? 21 : -1;
+
         if (snapshot.WindowEndDate == default ||
             snapshot.Revision == Guid.Empty ||
             string.IsNullOrWhiteSpace(snapshot.MethodVersion) ||
             snapshot.CalculatedAtUtc.Offset != TimeSpan.Zero ||
-            snapshot.Results.Count != 21)
+            snapshot.Results.Count != expectedCount)
         {
             throw new ArgumentException("The accuracy snapshot is incomplete.", nameof(snapshot));
         }
-
-        var expectedFirstDate = snapshot.WindowEndDate.AddDays(-29);
 
         foreach (var result in snapshot.Results)
         {
             if (result is null ||
                 result.LocationName != snapshot.LocationName ||
                 result.StationId != snapshot.StationId ||
-                result.FirstObservationDate != expectedFirstDate ||
-                result.LastObservationDate != snapshot.WindowEndDate ||
+                result.FirstObservationDate != result.LastObservationDate.AddDays(-29) ||
+                result.LastObservationDate > snapshot.WindowEndDate ||
+                (history && result.LastObservationDate <
+                    snapshot.WindowEndDate.AddDays(-(days - 1))) ||
+                (snapshot.Context == "ranking" &&
+                 result.LastObservationDate != snapshot.WindowEndDate) ||
+                (snapshot.Context == "legacy" &&
+                 result.LastObservationDate != snapshot.WindowEndDate) ||
                 result.ForecastHorizonDays is < 1 or > 7 ||
                 !SourceKeys.Contains(result.SourceKey) ||
                 result.Temperature is null ||
@@ -302,9 +490,9 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
         }
 
         if (snapshot.Results
-            .Select(x => (x.SourceKey, x.ForecastHorizonDays))
+            .Select(x => (x.LastObservationDate, x.SourceKey, x.ForecastHorizonDays))
             .Distinct()
-            .Count() != 21)
+            .Count() != snapshot.Results.Count)
         {
             throw new ArgumentException("The accuracy snapshot contains duplicate results.", nameof(snapshot));
         }
@@ -336,11 +524,14 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
         LocationName = snapshot.LocationName,
         StationId = snapshot.StationId,
         WindowEndDate = FormatDate(snapshot.WindowEndDate),
+        Context = snapshot.Context == "legacy" ? null : snapshot.Context,
         Revision = snapshot.Revision,
         MethodVersion = snapshot.MethodVersion,
         CalculatedAtUtc = snapshot.CalculatedAtUtc.UtcDateTime,
         Results = snapshot.Results.Select(result => new ForecastAccuracyEntryDocument
         {
+            WindowEndDate = snapshot.Context == "legacy"
+                ? null : FormatDate(result.LastObservationDate),
             SourceKey = result.SourceKey,
             ForecastHorizonDays = result.ForecastHorizonDays,
             Temperature = result.Temperature,
@@ -365,20 +556,27 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
             document.MethodVersion,
             new DateTimeOffset(DateTime.SpecifyKind(
                 document.CalculatedAtUtc, DateTimeKind.Utc)),
-            document.Results.Select(result => new ForecastAccuracyResult
+            document.Results.Select(result =>
             {
-                SourceKey = result.SourceKey,
-                LocationName = document.LocationName,
-                StationId = document.StationId,
-                ForecastHorizonDays = result.ForecastHorizonDays,
-                FirstObservationDate = date.AddDays(-29),
-                LastObservationDate = date,
-                Temperature = result.Temperature,
-                Wind = result.Wind,
-                Precipitation = result.Precipitation,
-                TotalScore = result.TotalScore,
-                TotalScoreUnavailableReason = result.TotalScoreUnavailableReason
-            }).ToArray());
+                var resultDate = string.IsNullOrEmpty(result.WindowEndDate)
+                    ? date
+                    : DateOnly.ParseExact(result.WindowEndDate,
+                        "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                return new ForecastAccuracyResult
+                {
+                    SourceKey = result.SourceKey,
+                    LocationName = document.LocationName,
+                    StationId = document.StationId,
+                    ForecastHorizonDays = result.ForecastHorizonDays,
+                    FirstObservationDate = resultDate.AddDays(-29),
+                    LastObservationDate = resultDate,
+                    Temperature = result.Temperature,
+                    Wind = result.Wind,
+                    Precipitation = result.Precipitation,
+                    TotalScore = result.TotalScore,
+                    TotalScoreUnavailableReason = result.TotalScoreUnavailableReason
+                };
+            }).ToArray()) { Context = document.Context ?? "legacy" };
     }
 
     private static EvaluationPublication ToPublication(
@@ -392,12 +590,21 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
                 pair => Guid.Parse(pair.Value)),
             document.ComparisonRevisions.ToDictionary(
                 pair => DateOnly.ParseExact(pair.Key, "yyyy-MM-dd", CultureInfo.InvariantCulture),
-                pair => Guid.Parse(pair.Value)));
+                pair => Guid.Parse(pair.Value)))
+        {
+            ContextRevisions = document.ContextRevisions?.ToDictionary(
+                pair => pair.Key, pair => Guid.Parse(pair.Value))
+                ?? new Dictionary<string, Guid>(),
+            PreviousContextRevisions = document.PreviousContextRevisions?.ToDictionary(
+                pair => pair.Key, pair => Guid.Parse(pair.Value))
+                ?? new Dictionary<string, Guid>()
+        };
 
     private static EvaluationPublicationDocument ToDocument(
         EvaluationPublication publication) => new()
     {
-        Id = PublicationId(publication.LocationName, publication.StationId),
+        Id = PublicationId(publication.LocationName, publication.StationId,
+            publication.MethodVersion == ForecastEvaluationService.MethodVersion),
         LocationName = publication.LocationName,
         StationId = publication.StationId,
         Revision = publication.Revision,
@@ -407,11 +614,24 @@ public class MongoForecastAccuracyRepository : IForecastAccuracyRepository
             pair => pair.Value.ToString("D")),
         ComparisonRevisions = publication.ComparisonRevisions.ToDictionary(
             pair => FormatDate(pair.Key),
-            pair => pair.Value.ToString("D"))
+            pair => pair.Value.ToString("D")),
+        ContextRevisions = publication.MethodVersion ==
+            ForecastEvaluationService.MethodVersion
+            ? publication.ContextRevisions.ToDictionary(
+                pair => pair.Key, pair => pair.Value.ToString("D"))
+            : null,
+        PreviousContextRevisions = publication.MethodVersion ==
+            ForecastEvaluationService.MethodVersion
+            ? publication.PreviousContextRevisions.ToDictionary(
+                pair => pair.Key, pair => pair.Value.ToString("D"))
+            : null
     };
 
-    private static string PublicationId(string locationName, string stationId) =>
-        $"publication:{locationName.Length}:{locationName}:{stationId}";
+    private static string PublicationId(
+        string locationName, string stationId, bool currentVersion) =>
+        currentVersion
+            ? $"publication-v2:{locationName.Length}:{locationName}:{stationId}"
+            : $"publication:{locationName.Length}:{locationName}:{stationId}";
 
     private static string FormatDate(DateOnly date) =>
         date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

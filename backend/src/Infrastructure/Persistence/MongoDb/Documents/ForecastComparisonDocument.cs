@@ -34,6 +34,11 @@ public class ForecastComparisonDocument
     [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
     public DateTime CalculatedAtUtc { get; init; }
 
+    [BsonElement("retiredAtUtc")]
+    [BsonIgnoreIfNull]
+    [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
+    public DateTime? RetiredAtUtc { get; init; }
+
     [BsonElement("matches")]
     public List<ForecastComparisonEntryDocument> Matches { get; init; } = [];
 }

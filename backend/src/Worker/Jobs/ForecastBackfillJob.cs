@@ -4,11 +4,9 @@ using Clarus.Application.Models;
 
 namespace Clarus.Worker.Jobs;
 
-// Bearbetar redan lagrad historik i begränsade datumblock
+// Bearbetar redan lagrad historik ett väderdatum i taget
 public class ForecastBackfillJob
 {
-    private const int BatchDays = 7;
-
     private readonly ForecastEvaluationService _evaluationService;
     private readonly IReadOnlyList<ForecastEvaluationLocation> _locations;
     private readonly TimeProvider _timeProvider;
@@ -62,31 +60,12 @@ public class ForecastBackfillJob
             "Starting backfill for {LocationCount} location(s), {FirstDate} through {LastDate}.",
             selectedLocations.Count, firstDate, lastDate);
 
-        for (var batchStart = firstDate;
-            batchStart <= lastDate;)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var remainingDays = lastDate.DayNumber - batchStart.DayNumber;
-            var batchEnd = batchStart.AddDays(Math.Min(BatchDays - 1, remainingDays));
-
-            await _evaluationService.EvaluateAsync(
-                selectedLocations,
-                batchStart,
-                batchEnd,
-                lastCompletedDate,
-                cancellationToken);
-
-            _logger.LogInformation(
-                "Backfill completed through {LastDate}.", batchEnd);
-
-            if (batchEnd == lastDate)
-            {
-                break;
-            }
-
-            batchStart = batchEnd.AddDays(1);
-        }
+        await _evaluationService.EvaluateAsync(
+            selectedLocations,
+            firstDate,
+            lastDate,
+            lastCompletedDate,
+            cancellationToken);
 
         _logger.LogInformation("Backfill completed successfully.");
     }

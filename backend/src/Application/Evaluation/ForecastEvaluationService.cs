@@ -7,7 +7,7 @@ namespace Clarus.Application.Evaluation;
 // Samordnar matchning, poängberäkning och publicering av färdiga resultat
 public class ForecastEvaluationService
 {
-    public const string MethodVersion = "1";
+    public const string MethodVersion = "2";
 
     private readonly ForecastObservationMatchingService _matchingService;
     private readonly AccuracyHistoryService _historyService;
@@ -38,7 +38,7 @@ public class ForecastEvaluationService
             ?? throw new ArgumentNullException(nameof(timeProvider));
     }
 
-    // Uppdaterar väderdagar och alla rullande fönster som de påverkar
+    // Beräknar aktuella API-kontexter och jämförelser för valda väderdagar
     public async Task EvaluateAsync(
         IReadOnlyList<ForecastEvaluationLocation> locations,
         DateOnly firstWeatherDate,
@@ -82,11 +82,6 @@ public class ForecastEvaluationService
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var lastAffectedWindowDate =
-            lastWeatherDate.AddDays(29) < lastCompletedWeatherDate
-                ? lastWeatherDate.AddDays(29)
-                : lastCompletedWeatherDate;
-
         foreach (var location in locations)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -96,75 +91,78 @@ public class ForecastEvaluationService
             var current = await _accuracyRepository.GetPublicationAsync(
                 locationName, stationId, cancellationToken);
 
-            // Samma matchade underlag används för jämförelser och samtliga betyg
-            var matches = await _matchingService.GetMatchesAsync(
-                locationName,
-                stationId,
-                location.RequestedCoordinate.Latitude,
-                location.RequestedCoordinate.Longitude,
-                firstWeatherDate.AddDays(-29),
-                lastAffectedWindowDate,
-                cancellationToken);
-
-            var windows = _historyService.CalculateAccuracyWindows(
-                matches,
-                locationName,
-                stationId,
-                firstWeatherDate,
-                lastAffectedWindowDate,
-                cancellationToken);
-
-            var revision = Guid.NewGuid();
             var calculatedAtUtc = _timeProvider.GetUtcNow().ToUniversalTime();
-
-            var accuracyRevisions = current?.AccuracyRevisions.ToDictionary(
-                pair => pair.Key,
-                pair => pair.Value) ?? new Dictionary<DateOnly, Guid>();
-
-            var comparisonRevisions = current?.ComparisonRevisions.ToDictionary(
-                pair => pair.Key,
-                pair => pair.Value) ?? new Dictionary<DateOnly, Guid>();
-
-            var previousAccuracyRevisions = current?.AccuracyRevisions
-                .Where(pair => pair.Key >= firstWeatherDate &&
-                    pair.Key <= lastAffectedWindowDate)
-                .ToDictionary(pair => pair.Key, pair => pair.Value)
-                ?? new Dictionary<DateOnly, Guid>();
-
-            var previousAccuracy = await _accuracyRepository.GetSnapshotsAsync(
-                locationName,
-                stationId,
-                previousAccuracyRevisions,
-                cancellationToken);
-
-            var accuracyByDate = previousAccuracy.ToDictionary(
-                snapshot => snapshot.WindowEndDate);
+            var comparisonRevisions = current?.MethodVersion == MethodVersion
+                ? current.ComparisonRevisions.ToDictionary(pair => pair.Key, pair => pair.Value)
+                : new Dictionary<DateOnly, Guid>();
+            var contextRevisions = new Dictionary<string, Guid>();
+            var contexts = new[] { "ranking", "history-7", "history-14",
+                "history-21", "history-30" };
 
             var hasChanges = false;
-
-            foreach (var window in windows)
+            foreach (var context in contexts)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
-                if (current?.MethodVersion == MethodVersion &&
-                    accuracyByDate.TryGetValue(window.Key, out var previous) &&
-                    SameContent(previous.Results, window.Value))
+                IReadOnlyList<ForecastAccuracyResult> results;
+                if (context == "ranking")
                 {
-                    continue;
+                    var matches = await _matchingService.GetMatchesAsync(
+                        locationName, stationId,
+                        location.RequestedCoordinate.Latitude,
+                        location.RequestedCoordinate.Longitude,
+                        lastCompletedWeatherDate, cancellationToken);
+                    results = _historyService.CalculateAccuracyWindows(
+                        matches, locationName, stationId,
+                        lastCompletedWeatherDate, lastCompletedWeatherDate,
+                        cancellationToken)[lastCompletedWeatherDate];
+                }
+                else
+                {
+                    var days = int.Parse(context.AsSpan("history-".Length));
+                    var firstDate = lastCompletedWeatherDate.AddDays(-(days - 1));
+                    var matches = await _matchingService.GetMatchesAsync(
+                        locationName, stationId,
+                        location.RequestedCoordinate.Latitude,
+                        location.RequestedCoordinate.Longitude,
+                        firstDate.AddDays(-29), lastCompletedWeatherDate,
+                        cancellationToken);
+                    results = _historyService.CalculateAccuracyWindows(
+                        matches, locationName, stationId,
+                        firstDate, lastCompletedWeatherDate,
+                        cancellationToken)
+                        .SelectMany(window => window.Value)
+                        .ToArray();
                 }
 
+                var key = $"{context}:{lastCompletedWeatherDate:yyyy-MM-dd}";
+                if (current?.MethodVersion == MethodVersion &&
+                    current.ContextRevisions.TryGetValue(key, out var oldRevision))
+                {
+                    var previous = await _accuracyRepository.GetSnapshotsAsync(
+                        locationName, stationId,
+                        new Dictionary<DateOnly, Guid>
+                        { [lastCompletedWeatherDate] = oldRevision },
+                        cancellationToken);
+                    if (previous.Count == 1 && previous[0].Context == context &&
+                        SameContent(previous[0].Results, results))
+                    {
+                        contextRevisions[key] = oldRevision;
+                        continue;
+                    }
+                }
+
+                var revision = Guid.NewGuid();
                 await _accuracyRepository.StageAsync(
                     new ForecastAccuracySnapshot(
                         locationName,
                         stationId,
-                        window.Key,
+                        lastCompletedWeatherDate,
                         revision,
                         MethodVersion,
                         calculatedAtUtc,
-                        window.Value),
+                        results) { Context = context },
                     cancellationToken);
-
-                accuracyRevisions[window.Key] = revision;
+                contextRevisions[key] = revision;
                 hasChanges = true;
             }
 
@@ -172,6 +170,11 @@ public class ForecastEvaluationService
                 date <= lastWeatherDate;
                 date = date.AddDays(1))
             {
+                var matches = await _matchingService.GetMatchesAsync(
+                    locationName, stationId,
+                    location.RequestedCoordinate.Latitude,
+                    location.RequestedCoordinate.Longitude,
+                    date, date, cancellationToken);
                 var selectedByHorizon = new List<
                     (int Horizon, IReadOnlyList<ForecastObservationMatch> Matches)>();
                 comparisonRevisions.TryGetValue(date, out var previousRevision);
@@ -204,6 +207,7 @@ public class ForecastEvaluationService
                     continue;
                 }
 
+                var revision = Guid.NewGuid();
                 foreach (var selected in selectedByHorizon)
                 {
                     await _comparisonRepository.StageAsync(
@@ -234,6 +238,12 @@ public class ForecastEvaluationService
                         "Evaluation publication changed during calculation.");
                 }
 
+                if (latest?.MethodVersion == MethodVersion)
+                {
+                    await _accuracyRepository.CleanupAsync(
+                        latest, calculatedAtUtc, cancellationToken);
+                }
+
                 continue;
             }
 
@@ -242,8 +252,14 @@ public class ForecastEvaluationService
                 stationId,
                 Guid.NewGuid(),
                 MethodVersion,
-                accuracyRevisions,
-                comparisonRevisions);
+                new Dictionary<DateOnly, Guid>(),
+                comparisonRevisions)
+            {
+                ContextRevisions = contextRevisions,
+                PreviousContextRevisions = current?.MethodVersion == MethodVersion
+                    ? current.ContextRevisions
+                    : new Dictionary<string, Guid>()
+            };
 
             if (!await _accuracyRepository.PublishAsync(
                 publication, current?.Revision, cancellationToken))
@@ -251,6 +267,9 @@ public class ForecastEvaluationService
                 throw new InvalidOperationException(
                     "Evaluation publication changed during calculation.");
             }
+
+            await _accuracyRepository.CleanupAsync(
+                publication, calculatedAtUtc, cancellationToken);
         }
     }
 

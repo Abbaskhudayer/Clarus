@@ -31,4 +31,12 @@ public class EvaluationPublicationDocument
 
     [BsonElement("comparisonRevisions")]
     public Dictionary<string, string> ComparisonRevisions { get; init; } = [];
+
+    [BsonElement("contextRevisions")]
+    [BsonIgnoreIfNull]
+    public Dictionary<string, string>? ContextRevisions { get; init; }
+
+    [BsonElement("previousContextRevisions")]
+    [BsonIgnoreIfNull]
+    public Dictionary<string, string>? PreviousContextRevisions { get; init; }
 }

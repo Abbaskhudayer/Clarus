@@ -7,4 +7,7 @@ public record ForecastAccuracySnapshot(
     Guid Revision,
     string MethodVersion,
     DateTimeOffset CalculatedAtUtc,
-    IReadOnlyList<ForecastAccuracyResult> Results);
+    IReadOnlyList<ForecastAccuracyResult> Results)
+{
+    public string Context { get; init; } = "legacy";
+}

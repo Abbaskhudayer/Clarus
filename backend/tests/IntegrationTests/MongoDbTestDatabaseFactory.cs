@@ -11,7 +11,9 @@ internal static class MongoDbTestDatabaseFactory
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var connectionString = configuration["MongoDb:ConnectionString"];
+        var connectionString = Environment.GetEnvironmentVariable(
+            "CLARUS_TEST_MONGODB_URI") ??
+            configuration["MongoDb:ConnectionString"];
 
         if (string.IsNullOrWhiteSpace(connectionString))
         {
