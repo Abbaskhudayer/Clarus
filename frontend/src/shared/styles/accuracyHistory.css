@@ -1,9 +1,5 @@
 /* Historiksidans egna mått och färger */
 .history-page {
-  --color-rank-first: var(--color-source-smhi);
-  --color-rank-second: var(--color-source-met);
-  --color-rank-third: var(--color-source-dwd);
-
   width: 100%;
   max-width: 1212px;
   margin: 0 auto;
@@ -303,17 +299,9 @@
   border-top: 1px solid var(--color-border-default);
 }
 
-.accuracy-summary__row--rank-1 {
-  --summary-accent: var(--color-rank-first);
-}
-
-.accuracy-summary__row--rank-2 {
-  --summary-accent: var(--color-rank-second);
-}
-
-.accuracy-summary__row--rank-3 {
-  --summary-accent: var(--color-rank-third);
-}
+.accuracy-summary__row[data-source="dwd-icon"] { --summary-accent: var(--color-source-dwd); }
+.accuracy-summary__row[data-source="met-norway"] { --summary-accent: var(--color-source-met); }
+.accuracy-summary__row[data-source="smhi-snow"] { --summary-accent: var(--color-source-smhi); }
 
 .accuracy-summary__table tbody th {
   color: var(--color-text-primary);
@@ -339,11 +327,11 @@
 }
 
 .accuracy-summary__change--increase {
-  color: var(--color-source-smhi) !important;
+  color: var(--color-trend-increase) !important;
 }
 
 .accuracy-summary__change--decrease {
-  color: var(--color-source-dwd) !important;
+  color: var(--color-trend-decrease) !important;
 }
 
 .accuracy-summary__note {

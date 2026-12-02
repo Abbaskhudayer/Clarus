@@ -1,4 +1,5 @@
 using Clarus.Application.Evaluation;
+using Clarus.Application.Forecasts;
 using Clarus.Application.Interfaces.Persistence;
 using Clarus.Infrastructure.Configuration;
 using Clarus.Infrastructure.Persistence.MongoDb;
@@ -150,6 +151,7 @@ builder.Services.AddSingleton<ForecastAccuracyScoringService>();
 builder.Services.AddTransient<SourceRankingService>();
 builder.Services.AddTransient<AccuracyHistoryService>();
 builder.Services.AddTransient<ForecastComparisonService>();
+builder.Services.AddTransient<DailyForecastService>();
 builder.Services.AddTransient<PublishedEvaluationReader>();
 builder.Services.AddTransient(provider =>
     new Lazy<PublishedEvaluationReader>(

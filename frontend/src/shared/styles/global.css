@@ -16,16 +16,18 @@
   --color-text-sidebar: #ced9e5;
 
   /* Prognoskällor */
-  --color-source-smhi: #31c3b5;
+  --color-source-smhi: #f66b71;
   --color-source-met: #fabb41;
-  --color-source-dwd: #f66b71;
+  --color-source-dwd: #31c3b5;
+  --color-trend-increase: #31c3b5;
+  --color-trend-decrease: #f66b71;
 
   /* Observationer */
   --color-background-observation: #2b3f51;
   --color-border-observation: #57768c;
 
   /* Gemensam interaktionsfärg */
-  --color-action-primary: var(--color-source-smhi);
+  --color-action-primary: #31c3b5;
 
   /* Typsnitt */
   --font-family-body: "Roboto", system-ui, sans-serif;

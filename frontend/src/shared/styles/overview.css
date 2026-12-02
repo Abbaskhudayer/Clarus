@@ -14,10 +14,6 @@
 
 /* Översiktens innehållsyta */
 .overview-page {
-  --color-rank-first: var(--color-source-smhi);
-  --color-rank-second: var(--color-source-met);
-  --color-rank-third: var(--color-source-dwd);
-
   width: 100%;
   max-width: 1212px;
   margin: 0 auto;
@@ -69,11 +65,7 @@
   border-radius: 11px;
 }
 
-.overview-header__control:first-child {
-  width: 138px;
-}
-
-.overview-header__control:last-child {
+.overview-header__control {
   width: 150px;
 }
 
@@ -119,11 +111,11 @@
   pointer-events: none;
 }
 
-.overview-header__control:first-child::before {
+.overview-header__control--location::before {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2397A7B7' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z'/%3E%3Ccircle cx='12' cy='10' r='2.5'/%3E%3C/svg%3E");
 }
 
-.overview-header__control:last-child::before,
+.overview-results__horizon::before,
 .overview-comparison__time::before {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2397A7B7' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M7 3v4M17 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01'/%3E%3C/svg%3E");
 }
@@ -151,7 +143,18 @@
 
 /* Resultatkort */
 .overview-results {
-  margin-top: 36px;
+  margin-top: 28px;
+}
+
+.overview-results__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.overview-results__top > div {
+  min-width: 0;
 }
 
 .overview-results__heading {
@@ -170,6 +173,10 @@
   line-height: 1.5;
 }
 
+.overview-results__horizon {
+  margin-bottom: 14px;
+}
+
 .overview-score-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -184,22 +191,13 @@
   min-height: 164px;
   padding: 19px;
   background-color: var(--color-background-card);
-  border: 1px solid var(--color-border-default);
-  border-left: 3px solid var(--score-accent);
+  border: 1px solid var(--score-accent);
   border-radius: 16px;
 }
 
-.forecast-score-card--rank-1 {
-  --score-accent: var(--color-rank-first);
-}
-
-.forecast-score-card--rank-2 {
-  --score-accent: var(--color-rank-second);
-}
-
-.forecast-score-card--rank-3 {
-  --score-accent: var(--color-rank-third);
-}
+.forecast-score-card[data-source="dwd-icon"] { --score-accent: var(--color-source-dwd); }
+.forecast-score-card[data-source="met-norway"] { --score-accent: var(--color-source-met); }
+.forecast-score-card[data-source="smhi-snow"] { --score-accent: var(--color-source-smhi); }
 
 .forecast-score-card__header {
   display: flex;
@@ -211,14 +209,10 @@
 
 .forecast-score-card__badge {
   align-self: flex-start;
-  padding: 3px 8px;
-  border: 1px solid var(--score-accent);
-  border-radius: 999px;
-  color: var(--score-accent);
-  font-size: 0.6875rem;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
   font-weight: 700;
   line-height: 1.2;
-  text-transform: uppercase;
 }
 
 .forecast-score-card__source {
@@ -481,6 +475,10 @@
   font-weight: 500;
 }
 
+.overview-comparison__table thead th[data-source="dwd-icon"] { color: var(--color-source-dwd); }
+.overview-comparison__table thead th[data-source="met-norway"] { color: var(--color-source-met); }
+.overview-comparison__table thead th[data-source="smhi-snow"] { color: var(--color-source-smhi); }
+
 .overview-comparison__table thead th:first-child {
   width: 19%;
 }
@@ -631,6 +629,13 @@
 }
 
 @media (max-width: 700px) {
+  .overview-results__top {
+    flex-wrap: wrap;
+  }
+
+  .overview-results__horizon {
+    margin-left: auto;
+  }
   .forecast-score-card {
     min-height: 130px;
     padding: 15px 17px;
@@ -689,4 +694,480 @@
   .overview-comparison__note {
     max-width: 100%;
   }
+}
+
+/* Rekommendationer för de kommande fem dygnen */
+.forecast-recommendations {
+  min-width: 0;
+  margin-top: 40px;
+  padding-bottom: 32px;
+  border-bottom: 1px solid var(--color-border-default);
+}
+
+.forecast-recommendations h2 {
+  color: var(--color-text-primary);
+  font-family: var(--font-family-heading);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.forecast-recommendations__subtitle {
+  margin: 5px 0 14px;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.forecast-recommendations__cards {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.forecast-recommendations__cards > div,
+.forecast-recommendations__expanded > div:first-child {
+  min-width: 0;
+}
+
+.forecast-recommendation-card {
+  --recommendation-accent: var(--color-text-secondary);
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--color-border-default);
+  border-radius: 13px;
+  background: linear-gradient(155deg, var(--color-background-card), #17283b);
+  color: var(--color-text-primary);
+}
+
+.forecast-recommendation-card[data-source="dwd-icon"] { --recommendation-accent: var(--color-source-dwd); }
+.forecast-recommendation-card[data-source="met-norway"] { --recommendation-accent: var(--color-source-met); }
+.forecast-recommendation-card[data-source="smhi-snow"] { --recommendation-accent: var(--color-source-smhi); }
+
+.forecast-recommendation-card__button,
+.forecast-recommendation-card__static {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 308px;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 14px 12px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+
+.forecast-recommendation-card__button {
+  cursor: pointer;
+}
+
+.forecast-recommendation-card__button:hover {
+  background-color: rgb(151 167 183 / 10%);
+}
+
+.forecast-recommendation-card__button:focus-visible,
+.forecast-recommendations button:focus-visible {
+  outline: 2px solid var(--color-text-secondary);
+  outline-offset: -3px;
+}
+
+.forecast-recommendation-card__day,
+.forecast-recommendation-card__source {
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.forecast-recommendation-card__date {
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.forecast-recommendation-card__score {
+  margin-top: 14px;
+  color: var(--recommendation-accent);
+  font-family: var(--font-family-heading);
+  font-size: clamp(1.45rem, 2.2vw, 1.8rem);
+  line-height: 1.2;
+}
+
+.forecast-recommendation-card__static .forecast-recommendation-card__score {
+  color: var(--color-text-secondary);
+}
+
+.forecast-recommendation-card__caption {
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+}
+
+.forecast-recommendation-card__source {
+  margin-top: 5px;
+}
+
+.forecast-recommendation-card__horizon {
+  margin-top: auto;
+  padding-top: 12px;
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+}
+
+.forecast-recommendation-card:not(.forecast-recommendation-card--expanded) .forecast-recommendation-card__horizon {
+  align-self: flex-start;
+}
+
+.forecast-recommendation-card__chevron {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  color: var(--color-text-secondary);
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.forecast-recommendation-card__weather {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  margin-top: 13px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-border-default);
+  border-bottom: 1px solid var(--color-border-default);
+}
+
+.forecast-recommendation-card__temperature {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.forecast-recommendation-card__weather-icon,
+.forecast-recommendation-card__weather-row svg {
+  display: block;
+  width: 19px;
+  height: 19px;
+  overflow: visible;
+}
+
+.forecast-recommendation-card__weather-icon--temperature { color: #ff9a37; }
+.forecast-recommendation-card__temperature strong {
+  font-family: var(--font-family-heading);
+  font-size: 1.6rem;
+  line-height: 1.1;
+}
+.forecast-recommendation-card__temperature small {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+.forecast-recommendation-card__weather-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+.forecast-recommendation-card__weather-row svg { color: #abc0d2; }
+.forecast-recommendation-card__weather-row--rain svg { color: #65b3ff; }
+
+.forecast-recommendation-card__unavailable {
+  margin: 8px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.forecast-recommendation-card__reason {
+  width: 100%;
+  margin-top: 6px;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  text-align: left;
+}
+
+.forecast-recommendation-card__reason summary {
+  min-height: 28px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.forecast-recommendation-card__reason p {
+  margin: 4px 0;
+  line-height: 1.4;
+}
+
+.forecast-recommendations__expanded {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(190px, 24%) minmax(0, 1fr);
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--color-border-default);
+  border-radius: 13px;
+  background: linear-gradient(155deg, var(--color-background-card), #17283b);
+}
+
+.forecast-recommendation-card--expanded {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.forecast-recommendations__expanded > div:first-child {
+  align-self: stretch;
+  border-right: 1px solid var(--color-border-default);
+}
+
+.forecast-recommendation-card--expanded .forecast-recommendation-card__button,
+.forecast-recommendation-card--expanded .forecast-recommendation-card__static {
+  height: 100%;
+  min-height: 0;
+}
+
+.forecast-recommendation-card--expanded .forecast-recommendation-card__button,
+.forecast-recommendation-card--expanded .forecast-recommendation-card__static {
+  align-items: flex-start;
+  padding: 16px;
+  text-align: left;
+}
+
+.forecast-recommendation-card--expanded .forecast-recommendation-card__day,
+.forecast-recommendation-card--expanded .forecast-recommendation-card__source {
+  font-size: 1.05rem;
+}
+
+.forecast-recommendation-card--expanded .forecast-recommendation-card__score {
+  margin-top: 8px;
+  font-size: 2rem;
+}
+
+.forecast-recommendation-card--expanded .forecast-recommendation-card__horizon {
+  margin-top: 8px;
+  padding-top: 0;
+}
+
+.forecast-recommendation-card--expanded .forecast-recommendation-card__caption {
+  margin-top: 18px;
+}
+
+.forecast-recommendation-details,
+.forecast-recommendations__info {
+  --recommendation-accent: var(--color-text-secondary);
+  min-width: 0;
+  padding: 15px 18px;
+  background: transparent;
+}
+
+.forecast-recommendation-details[data-source="dwd-icon"] { --recommendation-accent: var(--color-source-dwd); }
+.forecast-recommendation-details[data-source="met-norway"] { --recommendation-accent: var(--color-source-met); }
+.forecast-recommendation-details[data-source="smhi-snow"] { --recommendation-accent: var(--color-source-smhi); }
+
+.forecast-recommendation-details__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.forecast-recommendation-details__heading h3,
+.forecast-recommendations__info h3 {
+  color: var(--color-text-primary);
+  font-family: var(--font-family-heading);
+  font-size: 1.15rem;
+}
+
+.forecast-recommendation-details__tie {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--recommendation-accent);
+  font-size: 0.75rem;
+}
+
+.forecast-recommendation-details__close {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.forecast-recommendation-details__close svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.forecast-recommendation-details__parameters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.forecast-recommendation-details__parameter {
+  min-width: 0;
+  text-align: center;
+}
+
+.forecast-recommendation-details__icon {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  overflow: visible;
+  line-height: 0;
+}
+
+.forecast-recommendation-details__icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.forecast-recommendation-details__icon--temperature { color: #ff9a37; }
+.forecast-recommendation-details__icon--wind { color: #abc0d2; }
+.forecast-recommendation-details__icon--precipitation { color: #65b3ff; }
+
+.forecast-recommendation-details__parameter h4 {
+  margin-top: 6px;
+  font-size: 0.9rem;
+}
+
+.forecast-recommendation-details__subtitle,
+.forecast-recommendation-details__reason,
+.forecast-recommendation-details__note,
+.forecast-recommendation-details__collected,
+.forecast-recommendations__info p {
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.forecast-recommendation-details__subtitle { margin-top: 3px; }
+
+.forecast-recommendation-details__value {
+  margin-top: 7px;
+  font-family: var(--font-family-heading);
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.forecast-recommendation-details__reason {
+  min-height: 40px;
+}
+
+.forecast-recommendation-details__accuracy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.forecast-recommendation-details__accuracy strong {
+  color: var(--recommendation-accent);
+  font-family: var(--font-family-heading);
+  font-size: 1.45rem;
+}
+
+.forecast-recommendation-details__accuracy span {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+}
+
+.forecast-recommendation-details__total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--color-border-default);
+}
+
+.forecast-recommendation-details__total h4 { font-size: 0.9rem; }
+.forecast-recommendation-details__total p { margin-top: 5px; color: var(--color-text-secondary); font-size: 0.83rem; }
+.forecast-recommendation-details__note,
+.forecast-recommendation-details__collected { margin-top: 5px; }
+
+.forecast-recommendations__navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.forecast-recommendations__navigation button,
+.forecast-recommendations__info button {
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+.forecast-recommendations__navigation button:disabled { opacity: 0.4; cursor: default; }
+.forecast-recommendations__navigation button:hover:not(:disabled) { color: var(--color-text-primary); }
+.forecast-recommendations__navigation button span { display: block; font-size: 1.5rem; }
+
+.forecast-recommendations__footnote {
+  margin-top: 22px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.forecast-recommendations__info p { margin-top: 10px; }
+
+@media (max-width: 950px) {
+  .forecast-recommendations__cards { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: thin; }
+  .forecast-recommendations__cards > div { flex: 0 0 210px; }
+  .forecast-recommendations__expanded { grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); }
+}
+
+@media (max-width: 700px) {
+  .forecast-recommendations { margin-top: 32px; padding-bottom: 24px; }
+  .forecast-recommendations h2 { overflow-wrap: anywhere; }
+  .forecast-recommendations__subtitle { margin-bottom: 14px; }
+  .forecast-recommendations__cards > div { flex-basis: 210px; }
+  .forecast-recommendations__expanded { grid-template-columns: minmax(0, 1fr); }
+  .forecast-recommendation-details__close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 1;
+  }
+  .forecast-recommendations__expanded > div:first-child {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-default);
+  }
+  .forecast-recommendation-card--expanded .forecast-recommendation-card__button,
+  .forecast-recommendation-card--expanded .forecast-recommendation-card__static { padding: 16px 52px 16px 18px; }
+  .forecast-recommendation-card--expanded .forecast-recommendation-card__score { font-size: 2rem; }
+  .forecast-recommendation-card--expanded .forecast-recommendation-card__source,
+  .forecast-recommendation-card--expanded .forecast-recommendation-card__horizon { margin-top: 6px; padding-top: 0; }
+  .forecast-recommendation-details__parameters { grid-template-columns: 1fr; margin-top: 10px; gap: 0; }
+  .forecast-recommendation-details__parameter { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 12px; padding: 12px 0; border-top: 1px solid var(--color-border-default); text-align: left; }
+  .forecast-recommendation-details__icon { grid-row: span 2; align-self: center; }
+  .forecast-recommendation-details__parameter h4 { margin: 0; grid-column: 2; }
+  .forecast-recommendation-details__subtitle { grid-column: 2; margin: 0; }
+  .forecast-recommendation-details__value { grid-column: 1 / -1; margin-top: 8px; font-size: 1.5rem; }
+  .forecast-recommendation-details__reason { grid-column: 1 / -1; min-height: 0; }
+  .forecast-recommendation-details__accuracy { grid-column: 1 / -1; margin-top: 6px; }
+  .forecast-recommendation-details__accuracy strong { font-size: 1.35rem; }
+  .forecast-recommendation-details__total strong { font-size: 1.55rem; }
 }

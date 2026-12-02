@@ -129,6 +129,24 @@ export function MethodologyPage() {
           </li>
         </ul>
       </section>
+      <section className="methodology-panel" aria-labelledby="methodology-recommendations-title">
+        <h2 id="methodology-recommendations-title">Så rekommenderas prognoskällorna</h2>
+        <p className="methodology-panel__description">
+          För varje dag rekommenderas den prognoskälla som har högst historisk träffsäkerhet för vald
+          ort och prognoshorisont. Träffsäkerhetsindexet baseras på de senaste 30 dagarnas utvärderingar
+          och är inte en sannolikhet för att prognosen blir exakt rätt.
+        </p>
+        <p className="methodology-panel__description">
+          Översikten visar de kommande fem dagarna. Temperatur och vindhastighet beräknas som
+          tidsvägda dygnsmedelvärden, medan nederbörd visas som dygnssumma. Om en dygnssumma
+          inte kan beräknas tillförlitligt visas ett streck.
+        </p>
+        <p className="methodology-panel__description">
+          En rekommendation visas endast när samtliga tre prognoskällor har tillräckligt prognosunderlag
+          för dygnet. Den historiska träffsäkerheten utvärderas genom jämförelser mellan prognoser
+          och observationer för prognoshorisonter på 1–7 dagar.
+        </p>
+      </section>
       <p className="methodology-data-sources">
         Nyfiken på var väderdatan kommer ifrån?{" "}
         <Link to="/datakallor">Se dataköllor och licenser</Link>

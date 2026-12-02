@@ -233,6 +233,10 @@
   font-weight: 500;
 }
 
+.forecast-comparison-table thead th[data-source="dwd-icon"] { color: var(--color-source-dwd); }
+.forecast-comparison-table thead th[data-source="met-norway"] { color: var(--color-source-met); }
+.forecast-comparison-table thead th[data-source="smhi-snow"] { color: var(--color-source-smhi); }
+
 .forecast-comparison-table thead th:first-child {
   width: 11%;
 }

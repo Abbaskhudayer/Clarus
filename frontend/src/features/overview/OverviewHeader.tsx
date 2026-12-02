@@ -1,19 +1,14 @@
 import type {
-  ForecastHorizonDays,
   WeatherLocationResponse,
 } from "../../shared/types/weatherApi";
 
 type OverviewHeaderProps = {
   locations: readonly WeatherLocationResponse[];
   selectedLocation: string;
-  horizonDays: ForecastHorizonDays;
   lastObservationDate: string | null;
   isLoadingLocations: boolean;
   onLocationChange: (location: string) => void;
-  onHorizonChange: (days: ForecastHorizonDays) => void;
 };
-
-const horizonOptions: readonly ForecastHorizonDays[] = [1, 2, 3, 4, 5, 6, 7];
 
 function formatDate(date: string): string {
   return new Intl.DateTimeFormat("sv-SE", {
@@ -27,11 +22,9 @@ function formatDate(date: string): string {
 export function OverviewHeader({
   locations,
   selectedLocation,
-  horizonDays,
   lastObservationDate,
   isLoadingLocations,
   onLocationChange,
-  onHorizonChange,
 }: OverviewHeaderProps) {
   return (
     <header className="overview-header">
@@ -43,7 +36,7 @@ export function OverviewHeader({
 
         <div className="overview-header__right">
           <div className="overview-header__controls">
-            <label className="overview-header__control">
+            <label className="overview-header__control overview-header__control--location">
               <span className="visually-hidden">Välj ort</span>
 
               <select
@@ -64,25 +57,6 @@ export function OverviewHeader({
               </select>
             </label>
 
-            <label className="overview-header__control">
-              <span className="visually-hidden">Välj prognoshorisont</span>
-
-              <select
-                name="horizonDays"
-                value={horizonDays}
-                onChange={(event) =>
-                  onHorizonChange(
-                    Number(event.target.value) as ForecastHorizonDays,
-                  )
-                }
-              >
-                {horizonOptions.map((days) => (
-                  <option key={days} value={days}>
-                    {days} {days === 1 ? "dag" : "dagar"} framåt
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
 
           {lastObservationDate && (
