@@ -122,16 +122,6 @@ export function AccuracyHistorySummary({
                   ? latestScore - firstScore
                   : null;
 
-              const rank =
-                rankings?.rankings.find(
-                  (entry) => entry.sourceKey === source.key,
-                )?.rank ?? null;
-
-              const rankClass =
-                rank === 1 || rank === 2 || rank === 3
-                  ? ` accuracy-summary__row--rank-${rank}`
-                  : "";
-
               const changeClass =
                 change === null || change === 0
                   ? ""
@@ -142,7 +132,8 @@ export function AccuracyHistorySummary({
               return (
                 <tr
                   key={source.key}
-                  className={`accuracy-summary__row${rankClass}`}
+                  className="accuracy-summary__row"
+                  data-source={source.key}
                 >
                   <th scope="row">
                     <span

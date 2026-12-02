@@ -1,5 +1,32 @@
 export type WeatherSourceKey = "smhi-snow" | "met-norway" | "dwd-icon";
 export type ForecastHorizonDays = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export type DailyForecastParameter = {
+  value: number | null;
+  hasCoverage: boolean;
+  unavailableReason: string | null;
+};
+
+export type DailyForecastSource = {
+  sourceKey: WeatherSourceKey;
+  retrievedAtUtc: string | null;
+  hasSufficientCoverage: boolean;
+  temperature: DailyForecastParameter;
+  wind: DailyForecastParameter;
+  precipitation: DailyForecastParameter;
+};
+
+export type DailyForecastDay = {
+  horizonDays: ForecastHorizonDays;
+  date: string;
+  sources: DailyForecastSource[];
+};
+
+export type DailyForecastResponse = {
+  location: string;
+  baseDate: string;
+  days: DailyForecastDay[];
+};
 export type HistoryPeriodDays = 7 | 14 | 21 | 30;
 
 export type WeatherLocationResponse = {

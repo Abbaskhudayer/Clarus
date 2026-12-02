@@ -41,7 +41,7 @@ public class DwdIconIntegrationTests
         Assert.Equal("api.open-meteo.com", apiResult.RequestUri.Host);
 
         Assert.Contains(
-            "forecast_days=8",
+            "forecast_days=9",
             apiResult.RequestUri.Query);
 
         Assert.Contains(

@@ -1,10 +1,5 @@
 
-/* Rangordningens färger följer placeringen, inte prognoskällan. */
 .rankings-page {
-  --color-rank-first: var(--color-source-smhi);
-  --color-rank-second: var(--color-source-met);
-  --color-rank-third: var(--color-source-dwd);
-
   width: 100%;
   max-width: 1212px;
   margin: 0 auto;
@@ -182,17 +177,12 @@
   border-radius: 11px;
 }
 
-.rankings-item--rank-1 {
-  --ranking-accent: var(--color-rank-first);
-}
-
-.rankings-item--rank-2 {
-  --ranking-accent: var(--color-rank-second);
-}
-
-.rankings-item--rank-3 {
-  --ranking-accent: var(--color-rank-third);
-}
+.rankings-item[data-source="dwd-icon"],
+.rankings-matrix tr[data-source="dwd-icon"] { --ranking-accent: var(--color-source-dwd); }
+.rankings-item[data-source="met-norway"],
+.rankings-matrix tr[data-source="met-norway"] { --ranking-accent: var(--color-source-met); }
+.rankings-item[data-source="smhi-snow"],
+.rankings-matrix tr[data-source="smhi-snow"] { --ranking-accent: var(--color-source-smhi); }
 
 .rankings-item__position {
   color: var(--color-text-secondary);
@@ -332,17 +322,7 @@
   vertical-align: middle;
 }
 
-.rankings-matrix__dot--rank-1 {
-  background-color: var(--color-rank-first);
-}
-
-.rankings-matrix__dot--rank-2 {
-  background-color: var(--color-rank-second);
-}
-
-.rankings-matrix__dot--rank-3 {
-  background-color: var(--color-rank-third);
-}
+.rankings-matrix tr[data-source] .rankings-matrix__dot { background-color: var(--ranking-accent); }
 
 .rankings-matrix__value {
   display: inline-block;
@@ -354,8 +334,8 @@
 }
 
 .rankings-matrix__value--best {
-  border-color: var(--color-rank-first);
-  color: var(--color-rank-first);
+  border-color: var(--ranking-accent);
+  color: var(--ranking-accent);
   font-weight: 700;
 }
 

@@ -315,7 +315,7 @@ export function ForecastObservationTable({
                   <th scope="col">Parameter</th>
 
                   {sourceColumns.map((source) => (
-                    <th scope="col" key={source.key}>
+                    <th scope="col" key={source.key} data-source={source.key}>
                       {source.name}
                     </th>
                   ))}

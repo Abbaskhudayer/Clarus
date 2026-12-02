@@ -222,7 +222,7 @@ export function ForecastComparisonTable({
                   <th scope="col">{parameterId === 7 ? "Intervall" : "Tid"}</th>
 
                   {sourceColumns.map((source) => (
-                    <th scope="col" key={source.key}>
+                    <th scope="col" key={source.key} data-source={source.key}>
                       {source.name}
                     </th>
                   ))}

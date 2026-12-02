@@ -55,11 +55,11 @@ public class DwdIconForecastClientTests
     [InlineData(
         55.6050,
         13.0038,
-        "https://api.open-meteo.com/v1/dwd-icon?latitude=55.6050&longitude=13.0038&hourly=temperature_2m,precipitation,wind_speed_10m&wind_speed_unit=ms&forecast_days=8&timezone=Europe%2FStockholm&timeformat=unixtime")]
+        "https://api.open-meteo.com/v1/dwd-icon?latitude=55.6050&longitude=13.0038&hourly=temperature_2m,precipitation,wind_speed_10m&wind_speed_unit=ms&forecast_days=9&timezone=Europe%2FStockholm&timeformat=unixtime")]
     [InlineData(
         56.0465,
         12.6945,
-        "https://api.open-meteo.com/v1/dwd-icon?latitude=56.0465&longitude=12.6945&hourly=temperature_2m,precipitation,wind_speed_10m&wind_speed_unit=ms&forecast_days=8&timezone=Europe%2FStockholm&timeformat=unixtime")]
+        "https://api.open-meteo.com/v1/dwd-icon?latitude=56.0465&longitude=12.6945&hourly=temperature_2m,precipitation,wind_speed_10m&wind_speed_unit=ms&forecast_days=9&timezone=Europe%2FStockholm&timeformat=unixtime")]
     public async Task GetForecastAsync_Location_UsesExpectedRequestUri(
         double latitude,
         double longitude,

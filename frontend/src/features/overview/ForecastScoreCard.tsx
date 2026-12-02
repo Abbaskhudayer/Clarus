@@ -1,16 +1,8 @@
-import type {
-  SourceRankingEntryResponse,
-  WeatherSourceKey,
-} from "../../shared/types/weatherApi";
+import type { SourceRankingEntryResponse } from "../../shared/types/weatherApi";
+import { sourceNames } from "./sourceNames";
 
 type ForecastScoreCardProps = {
   ranking: SourceRankingEntryResponse;
-};
-
-const sourceNames: Record<WeatherSourceKey, string> = {
-  "smhi-snow": "SMHI SNOW",
-  "met-norway": "MET Norway",
-  "dwd-icon": "DWD ICON",
 };
 
 const scoreFormatter = new Intl.NumberFormat("sv-SE", {
@@ -24,7 +16,8 @@ export function ForecastScoreCard({ ranking }: ForecastScoreCardProps) {
 
   return (
     <article
-      className={`forecast-score-card${hasScore ? ` forecast-score-card--rank-${ranking.rank}` : ""}`}
+      className="forecast-score-card"
+      data-source={ranking.sourceKey}
       aria-label={`Träffsäkerhet för ${sourceNames[ranking.sourceKey]}`}
     >
       <div className="forecast-score-card__header">

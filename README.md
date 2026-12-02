@@ -20,6 +20,7 @@ The application automatically collects weather forecasts from multiple sources a
 - Evaluation of temperature, wind speed and precipitation.
 - Forecast verification for horizons of 1–7 days.
 - Accuracy scores and rankings of weather sources.
+- Seven-day source recommendations based on historical rankings and actual forecast coverage.
 - Historical accuracy charts.
 - Detailed comparisons between forecasts and observations.
 - Information about evaluation methodology and data sources.
@@ -92,6 +93,10 @@ MongoDB stores original API responses, forecast snapshots and weather observatio
 Original responses are preserved separately from structured weather data, allowing the evaluation methodology to be adjusted without losing the original data.
 
 After complete observation collection, the Worker saves comparisons and rolling 30-day accuracy results for all seven forecast horizons. A publication marker makes each completed result set available to the Web API. Historical results can be rebuilt from existing MongoDB data with a manual backfill run, without calling weather APIs or changing the original data. When a requested result has not been published, the API logs a warning and uses the previous calculation path. Set `Evaluation:UsePrecomputedResults=false` in the Web API configuration to use that path explicitly.
+
+### Daily forecast recommendations
+
+`GET /api/forecasts/daily?location=Malm%C3%B6` reads the latest stored forecast from each of the three sources and returns seven future Swedish calendar days. Daily values are calculated when the endpoint is called, without contacting weather providers or storing the results. Temperature and wind are calculated as time-weighted daily means, while precipitation is summed from complete, nonoverlapping intervals. The response reports both forecast coverage and whether a reliable daily value can be calculated. The overview shows the first five days and combines the forecasts with historical scores from `/api/rankings/all`. A recommendation is shown when all three sources have sufficient coverage and a historical score is available for the forecast horizon.
 
 ## Data Sources
 
@@ -352,6 +357,7 @@ Applikationen samlar automatiskt in väderprognoser från flera källor och jäm
 - Utvärdering av temperatur, vindhastighet och nederbörd.
 - Utvärdering av prognoshorisonter på 1–7 dagar.
 - Träffsäkerhetsbetyg och ranking av väderkällor.
+- Rekommendationer för sju kommande dagar utifrån historisk ranking och faktisk prognostäckning.
 - Diagram över historisk träffsäkerhet.
 - Detaljerade jämförelser mellan prognoser och observationer.
 - Information om utvärderingsmetod och datakällor.
@@ -424,6 +430,10 @@ MongoDB lagrar ursprungliga API-svar, prognosögonblicksbilder och väderobserva
 Ursprungliga svar bevaras separat från strukturerade väderdata, vilket gör det möjligt att ändra utvärderingsmetoden utan att förlora ursprungliga data.
 
 Efter en komplett observationsinsamling sparar Workern jämförelser och rullande 30-dagarsbetyg för alla sju prognoshorisonter. En publiceringsmarkör gör varje färdigt resultat tillgängligt för Web API. Historiska resultat kan räknas om från befintliga MongoDB-data genom en manuell backfill, utan nya väder-API-anrop eller ändringar av rådata. Om ett efterfrågat resultat ännu inte har publicerats loggar API:t en varning och använder den tidigare beräkningsvägen. Sätt `Evaluation:UsePrecomputedResults=false` i Web API:s konfiguration för att välja den vägen uttryckligen.
+
+### Dygnsprognoser och rekommendationer
+
+`GET /api/forecasts/daily?location=Malm%C3%B6` läser den senaste sparade prognosen från var och en av de tre källorna och returnerar sju framtida svenska kalenderdygn. Dygnsvärden beräknas vid anropet utan att väderleverantörerna kontaktas eller resultaten sparas. Temperatur och vind beräknas som tidsvägda dygnsmedelvärden, medan nederbörd summeras från fullständiga intervall utan överlapp. Svaret anger både prognostäckning och om ett tillförlitligt dygnsvärde kan beräknas. Översikten visar de fem första dygnen och kombinerar prognoserna med historiska betyg från `/api/rankings/all`. En rekommendation visas när alla tre källor har tillräcklig täckning och ett historiskt betyg finns för prognoshorisonten.
 
 ## Datakällor
 

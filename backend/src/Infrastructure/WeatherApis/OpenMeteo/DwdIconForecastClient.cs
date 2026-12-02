@@ -25,7 +25,7 @@ public class DwdIconForecastClient : IForecastApiClient
 
     public string SourceKey => "dwd-icon";
 
-    // Hämtar prognosen med åtta kalenderdagar och bevarar originalsvaret
+    // Hämtar prognosen med nio kalenderdagar och bevarar originalsvaret
     public async Task<ForecastApiResult> GetForecastAsync(
         double latitude,
         double longitude,
@@ -86,7 +86,7 @@ public class DwdIconForecastClient : IForecastApiClient
             $"&longitude={longitudeValue}" +
             $"&hourly={Parameters}" +
             "&wind_speed_unit=ms" +
-            "&forecast_days=8" +
+            "&forecast_days=9" +
             "&timezone=Europe%2FStockholm" +
             "&timeformat=unixtime");
     }

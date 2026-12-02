@@ -1,5 +1,6 @@
 import type {
   AccuracyHistoryResponse,
+  DailyForecastResponse,
   ForecastComparisonsResponse,
   ForecastHorizonDays,
   HistoryPeriodDays,
@@ -87,6 +88,11 @@ export function getWeatherLocations(
 export function getAllRankings(location: string): Promise<SourceRankingsResponse[]> {
   const query = new URLSearchParams({ location });
   return getJson<SourceRankingsResponse[]>(`/api/rankings/all?${query}`);
+}
+
+export function getDailyForecasts(location: string, signal?: AbortSignal): Promise<DailyForecastResponse> {
+  const query = new URLSearchParams({ location });
+  return getJson<DailyForecastResponse>(`/api/forecasts/daily?${query}`, signal);
 }
 
 export function getAccuracyHistory({

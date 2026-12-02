@@ -240,7 +240,8 @@ export function RankingsPage() {
               {rankings.rankings.map((ranking) => (
                 <li
                   key={ranking.sourceKey}
-                  className={`rankings-item${ranking.rank !== null ? ` rankings-item--rank-${ranking.rank}` : ""}`}
+                  className="rankings-item"
+                  data-source={ranking.sourceKey}
                 >
                   <span className="rankings-item__position">
                     {ranking.rank === null
@@ -328,15 +329,11 @@ export function RankingsPage() {
             </thead>
             <tbody>
               {tableSourceOrder.map((sourceKey) => {
-                const selectedRank = rankings?.rankings.find(
-                  (item) => item.sourceKey === sourceKey,
-                )?.rank;
-
                 return (
-                  <tr key={sourceKey}>
+                  <tr key={sourceKey} data-source={sourceKey}>
                     <th scope="row">
                       <span
-                        className={`rankings-matrix__dot${selectedRank !== null && selectedRank !== undefined ? ` rankings-matrix__dot--rank-${selectedRank}` : ""}`}
+                        className="rankings-matrix__dot"
                         aria-hidden="true"
                       />
                       {sourceNames[sourceKey]}

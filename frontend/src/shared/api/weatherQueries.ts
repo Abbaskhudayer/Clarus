@@ -10,6 +10,7 @@ import {
   getAccuracyHistory,
   getForecastComparisons,
   getAllRankings,
+  getDailyForecasts,
   getWeatherLocations,
 } from "./weatherApi";
 
@@ -35,6 +36,11 @@ export const weatherQueries = {
       queryFn: () => getWeatherLocations(),
     }),
   allRankings,
+  dailyForecasts: (location: string, swedishBaseDate: string) =>
+    queryOptions({
+      queryKey: ["weather", "daily", location, swedishBaseDate],
+      queryFn: ({ signal }) => getDailyForecasts(location, signal),
+    }),
   rankings: (location: string, horizonDays: ForecastHorizonDays) => ({
     ...allRankings(location),
     select: (results: SourceRankingsResponse[]) =>

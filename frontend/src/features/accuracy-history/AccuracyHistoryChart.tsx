@@ -45,12 +45,11 @@ const sources: {
   },
 ];
 
-function getRankColor(rank: number | null | undefined): string {
-  if (rank === 1) return "var(--color-rank-first)";
-  if (rank === 2) return "var(--color-rank-second)";
-  if (rank === 3) return "var(--color-rank-third)";
-  return "var(--color-text-secondary)";
-}
+const sourceColors: Record<WeatherSourceKey, string> = {
+  "dwd-icon": "var(--color-source-dwd)",
+  "met-norway": "var(--color-source-met)",
+  "smhi-snow": "var(--color-source-smhi)",
+};
 
 const periodOptions: readonly HistoryPeriodDays[] = [7, 14, 21, 30];
 const horizonOptions: readonly ForecastHorizonDays[] = [1, 2, 3, 4, 5, 6, 7];
@@ -250,15 +249,6 @@ export function AccuracyHistoryChart({
           tooltipHeight,
         )
       : chartTop + 8;
-  const sourceColors = Object.fromEntries(
-    sources.map((source) => [
-      source.key,
-      getRankColor(
-        rankings?.rankings.find((entry) => entry.sourceKey === source.key)
-          ?.rank,
-      ),
-    ]),
-  ) as Record<WeatherSourceKey, string>;
   const orderedSources = rankings
     ? [...sources].sort((first, second) => {
         const firstIndex = rankings.rankings.findIndex(
